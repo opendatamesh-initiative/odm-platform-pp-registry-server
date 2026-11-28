@@ -39,6 +39,20 @@ public class RestTemplateConfiguration {
     @Value("${odm.http-client.timeout-seconds:60}")
     private int timeoutSeconds;
 
+    /**
+     * Maximum number of pooled connections across all routes, shared by every outbound client.
+     * Override with odm.http-client.max-connections or env ODM_HTTPCLIENT_MAXCONNECTIONS.
+     */
+    @Value("${odm.http-client.max-connections:50}")
+    private int maxConnections;
+
+    /**
+     * Maximum number of pooled connections per route (target host).
+     * Override with odm.http-client.max-connections-per-route or env ODM_HTTPCLIENT_MAXCONNECTIONSPERROUTE.
+     */
+    @Value("${odm.http-client.max-connections-per-route:20}")
+    private int maxConnectionsPerRoute;
+
     @Bean
     public PoolingHttpClientConnectionManager poolingConnectionManager() {
         // Configure connection-level timeouts
@@ -50,9 +64,9 @@ public class RestTemplateConfiguration {
 
         PoolingHttpClientConnectionManager poolingConnectionManager = new PoolingHttpClientConnectionManager();
         // set a total amount of connections across all HTTP routes
-        poolingConnectionManager.setMaxTotal(5);
+        poolingConnectionManager.setMaxTotal(maxConnections);
         // set a maximum amount of connections for each HTTP route in pool
-        poolingConnectionManager.setDefaultMaxPerRoute(2);
+        poolingConnectionManager.setDefaultMaxPerRoute(maxConnectionsPerRoute);
         // set default connection configuration
         poolingConnectionManager.setDefaultConnectionConfig(connectionConfig);
         return poolingConnectionManager;

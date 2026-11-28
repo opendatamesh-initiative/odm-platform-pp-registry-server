@@ -5,6 +5,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.flyway.FlywayProperties;
+import org.springframework.boot.autoconfigure.orm.jpa.EntityManagerFactoryDependsOnPostProcessor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.DatabaseDriver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,18 +15,34 @@ import org.springframework.context.annotation.Configuration;
 import javax.sql.DataSource;
 import java.sql.SQLException;
 
+/**
+ * Defines the application's own Flyway bean (which replaces Spring Boot's Flyway auto-configuration), honouring
+ * {@code spring.flyway.enabled}, {@code spring.flyway.baseline-on-migrate} and {@code spring.flyway.locations}.
+ * A {@code {vendor}} placeholder in the locations is replaced with the detected database vendor.
+ */
 @Configuration
+@EnableConfigurationProperties(FlywayProperties.class)
 public class FlywayConfiguration {
     private Logger logger = LoggerFactory.getLogger(getClass());
 
-    private static final String VENDOR_PLACEHOLDER = "{vendor}";
-    private static final String DB_MIGRATION_VENDOR = "db/migration/" + VENDOR_PLACEHOLDER;
+    static final String VENDOR_PLACEHOLDER = "{vendor}";
 
     @Autowired
     private DataSource dataSource;
 
+    @Autowired
+    private FlywayProperties flywayProperties;
+
     @Value("${spring.jpa.properties.hibernate.default_schema}")
     private String defaultSchema;
+
+    /**
+     * Makes sure migrations have run before the JPA EntityManagerFactory starts (and validates the schema).
+     */
+    @Bean
+    public static EntityManagerFactoryDependsOnPostProcessor entityManagerFactoryDependsOnFlyway() {
+        return new EntityManagerFactoryDependsOnPostProcessor("flyway");
+    }
 
     @Bean
     public Flyway flyway() {
@@ -32,12 +51,22 @@ public class FlywayConfiguration {
             throw new IllegalStateException("Default schema must contain lower cases only.");
         }
 
+        String vendor = readVendor();
+        String[] locations = flywayProperties.getLocations().stream()
+                .map(location -> location.replace(VENDOR_PLACEHOLDER, vendor))
+                .toArray(String[]::new);
+
         Flyway flyway = Flyway.configure()
                 .dataSource(dataSource)
                 .schemas(defaultSchema)
-                .locations(DB_MIGRATION_VENDOR.replace(VENDOR_PLACEHOLDER, readVendor()))
+                .locations(locations)
+                .baselineOnMigrate(flywayProperties.isBaselineOnMigrate())
                 .load();
-        flyway.migrate();
+        if (flywayProperties.isEnabled()) {
+            flyway.migrate();
+        } else {
+            logger.warn("Flyway migrations are disabled (spring.flyway.enabled=false).");
+        }
         return flyway;
     }
 

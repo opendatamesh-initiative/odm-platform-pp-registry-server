@@ -25,7 +25,7 @@ Without Notification active, that loop does not run (the client becomes a no-op)
 At startup (when Notification is active), the Registry:
 
 1. Checks that Notification is reachable
-2. Registers as an **observer** (callback URL = `server.baseUrl`, plus observer name/display name)
+2. Registers as an **observer** (callback URL = `server.base-url`, plus observer name/display name)
 3. Subscribes to the event types it can handle
 
 Inbound decisions arrive at `POST /api/v2/up/observer/notifications`. Property details: [Configuration](../setup/configuration.md).

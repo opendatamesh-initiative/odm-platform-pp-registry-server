@@ -29,14 +29,38 @@ public class ObserverService {
     public void processNotification(NotificationDispatchRes notification) {
         Long notificationId = notification.getSequenceId();
         try {
-           handleEvent(notification.getEvent());
-            notificationClient.processingSuccess(notificationId);
+            handleEvent(notification.getEvent());
         } catch (RegistryApiException e) {
-            logger.warn("Failed to dispatch notification: {}", e.getMessage(), e);
+            logger.warn("Failed to dispatch notification {}: {}", notificationId, e.getMessage(), e);
+            reportFailure(notificationId);
+            return;
+        } catch (Exception e) {
+            logger.error("Failed to dispatch notification {}: {}", notificationId, e.getMessage(), e);
+            reportFailure(notificationId);
+            return;
+        }
+        reportSuccess(notificationId);
+    }
+
+    /*
+     * The event has already been handled (and its changes committed): a failure while reporting success
+     * must not mark the notification as FAILED_TO_PROCESS.
+     */
+    private void reportSuccess(Long notificationId) {
+        try {
+            notificationClient.processingSuccess(notificationId);
+        } catch (Exception e) {
+            logger.error("Notification {} was processed, but reporting success to the Notification service failed: {}",
+                    notificationId, e.getMessage(), e);
+        }
+    }
+
+    private void reportFailure(Long notificationId) {
+        try {
             notificationClient.processingFailure(notificationId);
         } catch (Exception e) {
-            logger.error("Failed to dispatch notification: {}", e.getMessage(), e);
-            notificationClient.processingFailure(notificationId);
+            logger.error("Failed to report processing failure of notification {} to the Notification service: {}",
+                    notificationId, e.getMessage(), e);
         }
     }
 

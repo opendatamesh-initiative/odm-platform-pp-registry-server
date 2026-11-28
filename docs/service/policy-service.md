@@ -44,7 +44,7 @@ Init / Publish → PENDING + *_REQUESTED
 
 ## What you need to configure
 
-- Always (for the lifecycle loop): Notification active + reachable, and `server.baseUrl` reachable by Notification
+- Always (for the lifecycle loop): Notification active + reachable, and `server.base-url` reachable by Notification
 - Policy on: `policy-service.active`, plus `address` and `version` (and optional descriptor parser version) — see [Configuration](../setup/configuration.md)
 - Policy off: set `active=false`; no Policy address required
 

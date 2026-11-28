@@ -12,7 +12,7 @@ Related: [Configuration](configuration.md) · [Development](development.md) · [
 | **Notification service** | Yes for event-driven lifecycle | Init/publish approval loop. Set `active` + `address` |
 | **Policy service** | Optional | When inactive, Registry auto-approves `*_REQUESTED` |
 
-Also set **`server.baseUrl`** to the URL that other services (especially Notification) can call back on for observer delivery.
+Also set **`server.base-url`** to the URL that other services (especially Notification) can call back on for observer delivery.
 
 The container image ships the application only. You provide the database and product-plane service URLs via configuration.
 
@@ -61,11 +61,11 @@ The image defaults to the **`docker`** Spring profile (`PROFILES_ACTIVE=docker`)
 | `DB_USERNAME` | `spring.datasource.username` |
 | `DB_PASSWORD` | `spring.datasource.password` |
 
-For a full production-like setup (schema, `server.baseUrl`, Notification, Policy), pass nested Spring config as JSON in **`SPRING_APPLICATION_JSON`**, which Spring Boot reads directly. Property meanings: [Configuration](configuration.md#minimal-production-like-configuration).
+For a full production-like setup (schema, `server.base-url`, Notification, Policy), pass nested Spring config as JSON in **`SPRING_APPLICATION_JSON`**, which Spring Boot reads directly. Property meanings: [Configuration](configuration.md#minimal-production-like-configuration).
 
 ### Minimal run (datasource only)
 
-Useful to smoke-test connectivity; add Notification / `baseUrl` before relying on lifecycle flows.
+Useful to smoke-test connectivity; add Notification / `server.base-url` before relying on lifecycle flows.
 
 ```bash
 docker run --name odm-registry -p 8080:8080 \
@@ -79,7 +79,7 @@ docker run --name odm-registry -p 8080:8080 \
 
 ```bash
 docker run --name odm-registry -p 8080:8080 \
-  -e SPRING_APPLICATION_JSON='{"server":{"baseUrl":"https://registry.example.com"},"spring":{"datasource":{"url":"jdbc:postgresql://db:5432/registry","username":"your_username","password":"your_password"},"jpa":{"properties":{"hibernate":{"default_schema":"odm_registry"}}}},"odm":{"product-plane":{"notification-service":{"address":"http://notification-service:8006","active":true},"policy-service":{"active":true,"address":"http://policy-service:8005","version":"1"}}}}' \
+  -e SPRING_APPLICATION_JSON='{"server":{"base-url":"https://registry.example.com"},"spring":{"datasource":{"url":"jdbc:postgresql://db:5432/registry","username":"your_username","password":"your_password"},"jpa":{"properties":{"hibernate":{"default_schema":"odm_registry"}}}},"odm":{"product-plane":{"notification-service":{"address":"http://notification-service:8006","active":true},"policy-service":{"active":true,"address":"http://policy-service:8005","version":"1"}}}}' \
   opendatamesh/odm-platform-registry:<tag>
 ```
 
@@ -91,7 +91,7 @@ Optional: `JAVA_OPTS` for JVM flags; `SPRING_PROPS` for extra `-D` arguments add
 
 1. Provision **PostgreSQL** and choose a lowercase schema (default `odm_registry`).
 2. Decide **Policy** on or off; if on, deploy Policy Service V1 and set `active` / `address` / `version`.
-3. Deploy **Notification** and point the Registry at it; set **`server.baseUrl`** so Notification can reach the Registry observer endpoint.
+3. Deploy **Notification** and point the Registry at it; set **`server.base-url`** so Notification can reach the Registry observer endpoint.
 4. Pull or build the **image**, inject config (`DB_*` and/or `SPRING_APPLICATION_JSON`), expose port **8080** (or your `server.port`).
 5. Confirm the app is up: Swagger UI at `/swagger-ui.html`, OpenAPI at `/api-docs`.
 
