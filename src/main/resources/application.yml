@@ -18,12 +18,14 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
-    locations: classpath:db/migration/postgresql
+    # {vendor} is replaced with the detected database vendor (e.g. postgresql)
+    locations: classpath:db/migration/{vendor}
   jpa:
+    hibernate:
+      ddl-auto: validate
     properties:
       hibernate:
         default_schema: odm_registry
-        ddl-auto: validate
   task:
     # Executor for @Async methods (e.g. processing of Notification service dispatches)
     execution:

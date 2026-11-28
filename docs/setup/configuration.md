@@ -71,6 +71,9 @@ Production uses **PostgreSQL**. Local `dev` can use **H2** (in-memory, PostgreSQ
 | `spring.datasource.username`                     | DB user                             | profile-specific | **Must**                                   |
 | `spring.datasource.password`                     | DB password                         | profile-specific | **Must** (may be empty for H2)             |
 | `spring.jpa.properties.hibernate.default_schema` | Schema for Hibernate **and** Flyway | `odm_registry`   | **Must** set intentionally; lowercase only |
+| `spring.flyway.enabled`                          | Run Flyway migrations at startup    | `true`           | **Should** only disable if migrations are applied externally |
+
+At startup Hibernate validates the entity mappings against the schema (`spring.jpa.hibernate.ddl-auto: validate`). Flyway also honours `spring.flyway.baseline-on-migrate` (default `true` in base YAML) and `spring.flyway.locations` (default `classpath:db/migration/{vendor}`, where `{vendor}` is the detected database vendor).
 
 ```yaml
 spring:
