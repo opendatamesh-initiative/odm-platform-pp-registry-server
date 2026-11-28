@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.approve;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
@@ -16,7 +17,8 @@ public class DataProductApprovedNotificationEventHandler implements Notification
     @Autowired
     private DataProductApproverFactory dataProductApproverFactory;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Override
     public boolean supportsEventType(EventTypeRes eventType) {
