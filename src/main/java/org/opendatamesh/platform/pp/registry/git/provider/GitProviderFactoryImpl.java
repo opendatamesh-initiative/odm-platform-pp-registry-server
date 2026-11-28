@@ -17,15 +17,21 @@ import org.opendatamesh.platform.git.provider.gitlab.credentials.GitLabCredentia
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
+
+import java.util.List;
 
 @Component
 public class GitProviderFactoryImpl implements GitProviderFactory {
 
     private final RestTemplate restTemplate;
+    private final GitProviderBaseUrlValidator baseUrlValidator;
 
-    public GitProviderFactoryImpl(RestTemplateBuilder restTemplateBuilder) {
+    public GitProviderFactoryImpl(RestTemplateBuilder restTemplateBuilder,
+                                  GitProviderBaseUrlValidator baseUrlValidator) {
         this.restTemplate = restTemplateBuilder.build();
+        this.baseUrlValidator = baseUrlValidator;
     }
 
     @Override
@@ -34,6 +40,7 @@ public class GitProviderFactoryImpl implements GitProviderFactory {
             HttpHeaders headers
     ) {
         DataProductRepoProviderType providerType = getProviderType(providerIdentifier);
+        validateBaseUrl(providerIdentifier);
         return switch (providerType) {
             case GITHUB -> new GitHubProvider(
                     providerIdentifier.baseUrl(),
@@ -61,17 +68,24 @@ public class GitProviderFactoryImpl implements GitProviderFactory {
     @Override
     public GitProviderExtension buildGitProviderExtension(GitProviderIdentifier providerIdentifier) {
         DataProductRepoProviderType providerType = getProviderType(providerIdentifier);
+        validateBaseUrl(providerIdentifier);
         return switch (providerType) {
             case BITBUCKET -> new BitbucketProvider(
                     providerIdentifier.baseUrl(),
                     restTemplate,
                     null
             );
-            default -> (GitProviderModelResourceType modelResourceType) -> {
-                throw new GitProviderConfigurationException("Git provider type: " + providerIdentifier.type()
-                        + " does not support custom resource definitions");
-            };
+            // Per the GitProviderExtension contract, providers without custom resource definitions
+            // return an empty list instead of failing.
+            case GITHUB, GITLAB, AZURE -> (GitProviderModelResourceType modelResourceType) -> List.of();
         };
+    }
+
+    private void validateBaseUrl(GitProviderIdentifier providerIdentifier) {
+        // A missing base URL is rejected by the provider constructors themselves.
+        if (StringUtils.hasText(providerIdentifier.baseUrl())) {
+            baseUrlValidator.validate(providerIdentifier.baseUrl());
+        }
     }
 
     private DataProductRepoProviderType getProviderType(GitProviderIdentifier providerIdentifier) {

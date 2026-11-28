@@ -7,11 +7,16 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opendatamesh.platform.git.exceptions.GitProviderConfigurationException;
 import org.opendatamesh.platform.git.provider.GitProvider;
+import org.opendatamesh.platform.git.provider.GitProviderExtension;
 import org.opendatamesh.platform.git.provider.GitProviderIdentifier;
+import org.opendatamesh.platform.git.provider.GitProviderModelResourceType;
+import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.git.provider.azure.AzureDevOpsProvider;
 import org.opendatamesh.platform.git.provider.bitbucket.BitbucketProvider;
 import org.opendatamesh.platform.git.provider.github.GitHubProvider;
@@ -34,7 +39,7 @@ class GitProviderFactoryImplTest {
     @BeforeEach
     void setUp() {
         when(restTemplateBuilder.build()).thenReturn(restTemplate);
-        gitProviderFactory = new GitProviderFactoryImpl(restTemplateBuilder);
+        gitProviderFactory = new GitProviderFactoryImpl(restTemplateBuilder, new GitProviderBaseUrlValidator(""));
     }
 
     @Test
@@ -247,5 +252,95 @@ class GitProviderFactoryImplTest {
                 .isInstanceOf(GitProviderConfigurationException.class)
                 .hasMessage("Unsupported Git provider type: unsupported");
     }
-}
 
+    @ParameterizedTest
+    @ValueSource(strings = {"github", "gitlab", "azure"})
+    void whenBuildExtensionForProviderWithoutCustomResourcesThenReturnEmptyDefinitions(String providerType) {
+        // Given
+        GitProviderIdentifier providerIdentifier = new GitProviderIdentifier(providerType, "https://example.com");
+
+        // When
+        GitProviderExtension extension = gitProviderFactory.buildGitProviderExtension(providerIdentifier);
+
+        // Then
+        for (GitProviderModelResourceType resourceType : GitProviderModelResourceType.values()) {
+            assertThat(extension.getProviderCustomResourceDefinitions(resourceType)).isEmpty();
+        }
+    }
+
+    @Test
+    void whenBuildExtensionForBitbucketThenReturnBitbucketProvider() {
+        // Given
+        GitProviderIdentifier providerIdentifier = new GitProviderIdentifier("bitbucket", "https://api.bitbucket.org/2.0");
+
+        // When
+        GitProviderExtension extension = gitProviderFactory.buildGitProviderExtension(providerIdentifier);
+
+        // Then
+        assertThat(extension).isInstanceOf(BitbucketProvider.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ftp://github.com",
+            "file:///etc/passwd",
+            "github.com",
+            "https://user:secret@github.com",
+            "https://user@github.com",
+            "http://"
+    })
+    void whenProviderBaseUrlIsMalformedOrUnsafeThenThrowBadRequest(String baseUrl) {
+        // Given
+        GitProviderIdentifier providerIdentifier = new GitProviderIdentifier("github", baseUrl);
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("x-odm-gpauth-type", "PAT");
+        headers.set("x-odm-gpauth-param-token", "test-token");
+
+        // When & Then
+        assertThatThrownBy(() -> gitProviderFactory.buildGitProvider(providerIdentifier, headers))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void whenAllowListIsSetAndBaseUrlIsNotAllowedThenThrowBadRequest() {
+        // Given
+        GitProviderFactoryImpl restrictedFactory = new GitProviderFactoryImpl(restTemplateBuilder,
+                new GitProviderBaseUrlValidator("https://api.github.com, gitlab.example.com"));
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("x-odm-gpauth-type", "PAT");
+        headers.set("x-odm-gpauth-param-token", "test-token");
+
+        // When & Then
+        assertThatThrownBy(() -> restrictedFactory.buildGitProvider(
+                new GitProviderIdentifier("github", "https://attacker.example.org"), headers))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("not allowed");
+        assertThatThrownBy(() -> restrictedFactory.buildGitProvider(
+                new GitProviderIdentifier("github", "http://api.github.com"), headers))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> restrictedFactory.buildGitProvider(
+                new GitProviderIdentifier("github", "https://api.github.com.attacker.example.org"), headers))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> restrictedFactory.buildGitProviderExtension(
+                new GitProviderIdentifier("bitbucket", "https://bitbucket.example.org")))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void whenAllowListIsSetAndBaseUrlMatchesThenReturnProvider() {
+        // Given
+        GitProviderFactoryImpl restrictedFactory = new GitProviderFactoryImpl(restTemplateBuilder,
+                new GitProviderBaseUrlValidator("https://api.github.com, gitlab.example.com"));
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("x-odm-gpauth-type", "PAT");
+        headers.set("x-odm-gpauth-param-token", "test-token");
+
+        // When & Then - base URL entry and host-only entry
+        assertThat(restrictedFactory.buildGitProvider(
+                new GitProviderIdentifier("github", "https://api.github.com/"), headers))
+                .isInstanceOf(GitHubProvider.class);
+        assertThat(restrictedFactory.buildGitProvider(
+                new GitProviderIdentifier("gitlab", "https://GITLAB.example.com/gitlab"), headers))
+                .isInstanceOf(GitLabProvider.class);
+    }
+}
