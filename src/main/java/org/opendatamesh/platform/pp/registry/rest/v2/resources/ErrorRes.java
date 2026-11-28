@@ -26,6 +26,7 @@ public class ErrorRes {
 
     public ErrorRes(int status, String errorName, String message, String path) {
         super();
+        this.timestamp = LocalDateTime.now();
         this.status = status;
         this.error = errorName;
         this.message = message;
