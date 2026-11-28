@@ -2,14 +2,11 @@ package org.opendatamesh.platform.pp.registry.old.v1.registryservice;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.io.JsonStringEncoder;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.opendatamesh.dpds.exceptions.ParseException;
-import org.opendatamesh.dpds.location.DescriptorLocation;
-import org.opendatamesh.dpds.location.UriLocation;
 import org.opendatamesh.dpds.model.DataProductVersionDPDS;
-import org.opendatamesh.dpds.parser.*;
+import org.opendatamesh.dpds.parser.DPDSSerializer;
+import org.opendatamesh.dpds.parser.IdentifierStrategy;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.dataproduct.services.core.DataProductsService;
 import org.opendatamesh.platform.pp.registry.dataproductversion.entities.DataProductVersion;
@@ -64,7 +61,8 @@ class RegistryV1Service {
     @Autowired
     private DataProductsService dataProductsService;
 
-    @Value("${odm.product-plane.registry-service.v1.descriptor.parser.version:1}")
+    // Falls back to the legacy single key odm.descriptor.parser.version, used by earlier releases
+    @Value("${odm.product-plane.registry-service.v1.descriptor.parser.version:${odm.descriptor.parser.version:1}}")
     private String descriptorParserVersion;
 
     private static final int LEGACY_ID_LOOKUP_PAGE_SIZE = 1000;
@@ -135,7 +133,7 @@ class RegistryV1Service {
         DataProductVersion dataProductVersion = findDataProductVersion(id, version);
         String serializedContent = dataProductVersion.getContent().toString();
 
-        if (descriptorParserVersion.matches("^1(\\\\..+){0,2}$")) {
+        if (RegistryV1OldDescriptorParser.isOldParserVersion(descriptorParserVersion)) {
             log.info("Using old descriptor parser to parse Data Product Version content.");
             try {
                 DataProductVersionDPDS dataProductVersionDPDS = parseDescriptorWithOldParser(dataProductVersion.getContent());
@@ -297,33 +295,7 @@ class RegistryV1Service {
     }
 
     public DataProductVersionDPDS parseDescriptorWithOldParser(JsonNode descriptorJson) {
-        try {
-            // Convert JsonNode to String
-            ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-            String descriptorContent = mapper.writeValueAsString(descriptorJson);
-
-            // Create DPDSParser
-            DPDSParser descriptorParser = new DPDSParser(
-                    "https://raw.githubusercontent.com/opendatamesh-initiative/odm-specification-dpdescriptor/main/schemas/",
-                    "1.0.0",
-                    "1.0.0"
-            );
-
-            // Create DescriptorLocation from content
-            DescriptorLocation location = new UriLocation(descriptorContent);
-
-            // Configure parse options
-            ParseOptions options = new ParseOptions();
-            options.setIdentifierStrategy(IdentifierStrategyFactory.getDefault());
-
-            // Parse descriptor
-            ParseResult result = descriptorParser.parse(location, options);
-            return result.getDescriptorDocument();
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to convert descriptor JSON to string", e);
-        } catch (ParseException e) {
-            throw new IllegalStateException("Failed to parse data product version descriptor", e);
-        }
+        return RegistryV1OldDescriptorParser.parse(descriptorJson, identifierStrategy);
     }
 
     /**

@@ -38,7 +38,9 @@ import static org.mockito.Mockito.*;
         "odm.product-plane.policy-service.active=true",
         "odm.product-plane.policy-service.version=1",
         "odm.product-plane.policy-service.address=http://localhost:9999",
-        "odm.product-plane.registry-service.v1.descriptor.parser.version=1",
+        // Legacy single key (earlier releases), in the 1.x.y form: selects the old parser for /validate/report
+        // through the fallback of odm.product-plane.policy-service.descriptor.parser.version
+        "odm.descriptor.parser.version=1.0.0",
         "spring.main.allow-bean-definition-overriding=true"
 })
 @Import(RegistryServiceV1ValidateIT.ValidateReportTestConfig.class)

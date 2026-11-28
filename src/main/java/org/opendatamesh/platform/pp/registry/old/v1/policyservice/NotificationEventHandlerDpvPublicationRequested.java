@@ -1,25 +1,19 @@
 package org.opendatamesh.platform.pp.registry.old.v1.policyservice;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.opendatamesh.dpds.exceptions.ParseException;
-import org.opendatamesh.dpds.location.DescriptorLocation;
-import org.opendatamesh.dpds.location.UriLocation;
 import org.opendatamesh.dpds.model.DataProductVersionDPDS;
-import org.opendatamesh.dpds.parser.DPDSParser;
-import org.opendatamesh.dpds.parser.IdentifierStrategyFactory;
-import org.opendatamesh.dpds.parser.ParseOptions;
-import org.opendatamesh.dpds.parser.ParseResult;
+import org.opendatamesh.dpds.parser.IdentifierStrategy;
+import org.opendatamesh.dpds.utils.ObjectMapperFactory;
 import org.opendatamesh.platform.pp.registry.client.notification.NotificationClient;
+import org.opendatamesh.platform.pp.registry.old.v1.registryservice.RegistryV1OldDescriptorParser;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.event.EventTypeRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.notification.NotificationDispatchRes;
 import org.opendatamesh.platform.pp.registry.utils.usecases.NotificationEventHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Optional;
 
@@ -27,17 +21,21 @@ class NotificationEventHandlerDpvPublicationRequested implements NotificationEve
     private static final EventTypeRes SUPPORTED_EVENT = EventTypeRes.DATA_PRODUCT_VERSION_PUBLICATION_REQUESTED;
 
     private final ObjectMapper objectMapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    // Old parser output is serialized as in the /validate/report path: DPDS 1.x mapper (NON_NULL, FAIL_ON_UNKNOWN_PROPERTIES=false)
+    private final ObjectMapper stateObjectMapper = ObjectMapperFactory.JSON_MAPPER;
     private final Logger log = LoggerFactory.getLogger(this.getClass());
 
     private final NotificationClient notificationClient;
     private final PolicyClientV1 policyClient;
     private final String descriptorParserVersion;
+    private final IdentifierStrategy identifierStrategy;
 
-    @Autowired
-    public NotificationEventHandlerDpvPublicationRequested(NotificationClient notificationClient, PolicyClientV1 policyClient, String descriptorParserVersion) {
+    public NotificationEventHandlerDpvPublicationRequested(NotificationClient notificationClient, PolicyClientV1 policyClient,
+                                                           String descriptorParserVersion, IdentifierStrategy identifierStrategy) {
         this.notificationClient = notificationClient;
         this.policyClient = policyClient;
         this.descriptorParserVersion = descriptorParserVersion;
+        this.identifierStrategy = identifierStrategy;
     }
 
     @Override
@@ -49,20 +47,28 @@ class NotificationEventHandlerDpvPublicationRequested implements NotificationEve
     public void handleEvent(NotificationDispatchRes.NotificationDispatchEventRes event) {
         EventReceivedDataProductVersionPublicationRequested dataProductVersionPublishEvent = objectMapper.convertValue(event, EventReceivedDataProductVersionPublicationRequested.class);
 
+        PolicyResValidationResponse validationResponse;
         try {
             String dataProductId = extractDataProductId(dataProductVersionPublishEvent);
             PolicyResPolicyEvaluationRequest evaluationRequest = buildPolicyEvaluationRequestResource(dataProductVersionPublishEvent, dataProductId);
-            PolicyResValidationResponse validationResponse = policyClient.validateInput(evaluationRequest, true);
-
-            Object responseEvent = validationResponseToEvent(validationResponse, dataProductVersionPublishEvent, event.getSequenceId());
-            notificationClient.notifyEvent(responseEvent);
+            validationResponse = policyClient.validateInput(evaluationRequest, true);
+            if (validationResponse == null) {
+                throw new IllegalStateException("Empty response from Policy Service");
+            }
         } catch (RuntimeException e) {
-            // Failing to validate input, rejecting the data product
+            // Failing to evaluate the policies, rejecting the data product version
+            log.warn("Policy evaluation failed for data product version publication (event sequenceId={}), notifying as rejected: {}",
+                    event.getSequenceId(), e.getMessage(), e);
             EventReceivedDataProductVersionPublicationRequested.DataProductVersionRes sourceDataProductVersion =
                     dataProductVersionPublishEvent.getEventContent().getDataProductVersion();
             EventEmittedDataProductVersionPublicationRejected rejectEvent = buildRejectEvent(event.getSequenceId(), sourceDataProductVersion);
             notificationClient.notifyEvent(objectMapper.valueToTree(rejectEvent));
+            return;
         }
+
+        // Outside the evaluation try: a failure while emitting the outcome must fail the notification, not reject the version
+        Object responseEvent = validationResponseToEvent(validationResponse, dataProductVersionPublishEvent, event.getSequenceId());
+        notificationClient.notifyEvent(responseEvent);
     }
 
 
@@ -148,14 +154,14 @@ class NotificationEventHandlerDpvPublicationRequested implements NotificationEve
         evaluationRequest.setCurrentState(oldState);
         evaluationRequest.setAfterState(newState);
 
-        if (descriptorParserVersion.matches("^1(\\\\..+){0,2}$")) {
+        if (RegistryV1OldDescriptorParser.isOldParserVersion(descriptorParserVersion)) {
             try {
                 log.info("Trying using old 1.x parser for backward compatibility with existing policies");
                 DataProductVersionDPDS newDpds = parseDataProductVersionDPDS(newDescriptorJson);
                 DataProductVersionDPDS oldDpds = oldDescriptorJson != null ? parseDataProductVersionDPDS(oldDescriptorJson) : null;
 
-                oldState = oldDpds != null ? objectMapper.valueToTree(new RegistryV1DataProductVersionEventState(oldDpds)) : null;
-                newState = objectMapper.valueToTree(new RegistryV1DataProductVersionEventState(newDpds));
+                oldState = oldDpds != null ? stateObjectMapper.valueToTree(new RegistryV1DataProductVersionEventState(oldDpds)) : null;
+                newState = stateObjectMapper.valueToTree(new RegistryV1DataProductVersionEventState(newDpds));
 
                 if (oldState != null) {
                     fixDpdsVersionFieldName(oldState);
@@ -192,37 +198,12 @@ class NotificationEventHandlerDpvPublicationRequested implements NotificationEve
     }
 
     private DataProductVersionDPDS parseDataProductVersionDPDS(JsonNode descriptorJson) {
-        try {
-            // Convert JsonNode to String
-            String descriptorContent = objectMapper.writeValueAsString(descriptorJson);
-
-            // Create DPDSParser
-            DPDSParser descriptorParser = new DPDSParser(
-                    "https://raw.githubusercontent.com/opendatamesh-initiative/odm-specification-dpdescriptor/main/schemas/",
-                    "1.0.0",
-                    "1.0.0"
-            );
-
-            // Create DescriptorLocation from content
-            DescriptorLocation location = new UriLocation(descriptorContent);
-
-            // Configure parse options
-            ParseOptions options = new ParseOptions();
-            options.setIdentifierStrategy(IdentifierStrategyFactory.getDefault());
-
-            // Parse descriptor
-            ParseResult result = descriptorParser.parse(location, options);
-            return result.getDescriptorDocument();
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to convert descriptor JSON to string", e);
-        } catch (ParseException e) {
-            throw new IllegalStateException("Failed to parse data product version descriptor", e);
-        }
+        return RegistryV1OldDescriptorParser.parse(descriptorJson, identifierStrategy);
     }
 
     private String extractDataProductId(EventReceivedDataProductVersionPublicationRequested event) {
         //P.A.!! Policy result are expected to reference Data Product using OLD identifier (generated from fqn)
-        return IdentifierStrategyFactory.getDefault().getId(event.getEventContent().getDataProductVersion().getDataProduct().getFqn());
+        return identifierStrategy.getId(event.getEventContent().getDataProductVersion().getDataProduct().getFqn());
     }
 
     private EventEmittedDataProductVersionPublicationApproved.DataProductVersionRes copyToApprovedDataProductVersion(
