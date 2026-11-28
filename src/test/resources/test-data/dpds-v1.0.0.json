@@ -180,9 +180,9 @@
             "specification": "spec",
             "specificationVersion": "2.0",
             "definition": {
-              "projectId": "7197",
-              "branch": "pluto",
-              "x-gitlabUrl": "https://gitlab-dgt.eni.com/bda/platform/dpf-discside/configuration-management/infra"
+              "projectId": "1234",
+              "branch": "main",
+              "x-gitlabUrl": "https://gitlab.example.com/group/project"
             }
           },
           "configurations": {
