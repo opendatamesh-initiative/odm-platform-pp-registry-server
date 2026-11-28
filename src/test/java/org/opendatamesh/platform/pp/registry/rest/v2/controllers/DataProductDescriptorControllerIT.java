@@ -13,6 +13,7 @@ import org.opendatamesh.platform.git.model.Repository;
 import org.opendatamesh.platform.git.model.RepositoryPointer;
 import org.opendatamesh.platform.git.model.Tag;
 import org.opendatamesh.platform.git.model.RepositoryPointerBranch;
+import org.opendatamesh.platform.git.model.RepositoryPointerCommit;
 import org.opendatamesh.platform.git.provider.GitProvider;
 import org.opendatamesh.platform.pp.registry.rest.v2.RegistryApplicationIT;
 import org.opendatamesh.platform.pp.registry.rest.v2.RoutesV2;
@@ -40,6 +41,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +49,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
+
+    private static final String BASE_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
     @Autowired
     private GitProviderFactoryMock gitProviderFactoryMock;
@@ -131,18 +135,23 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         }).when(mockGitOperation).readRepository(any(Repository.class), any(RepositoryPointer.class), any(Consumer.class));
         doNothing().when(mockGitOperation).addFiles(any(File.class), anyList());
         doNothing().when(mockGitOperation).commit(any(File.class), any(Commit.class));
-        doNothing().when(mockGitOperation).push(any(File.class), eq(false));
+        doNothing().when(mockGitOperation).pushBranch(any(File.class), anyString());
+        when(mockGitOperation.isWorkingTreeClean(any(File.class))).thenReturn(false);
+        when(mockGitOperation.getHeadSha(any(File.class), anyString())).thenReturn(BASE_COMMIT);
     }
 
     private void setupMockGitOperationForWriteWithNoChanges() throws IOException, GitOperationException {
         // Create a real temporary directory for file operations
-        // Simulates the case where commit throws because working tree is clean (no changes to commit)
+        // Simulates the case where the written descriptor is identical to the one in the repository:
+        // the working tree is clean after staging, and commit would fail with "No changes to commit"
         File mockRepoDir = Files.createTempDirectory("mock-repo-write-").toFile();
         doAnswer(invocation -> {
             invocation.getArgument(2, Consumer.class).accept(mockRepoDir);
             return null;
         }).when(mockGitOperation).readRepository(any(Repository.class), any(RepositoryPointer.class), any(Consumer.class));
         doNothing().when(mockGitOperation).addFiles(any(File.class), anyList());
+        when(mockGitOperation.isWorkingTreeClean(any(File.class))).thenReturn(true);
+        when(mockGitOperation.getHeadSha(any(File.class), anyString())).thenReturn(BASE_COMMIT);
         doThrow(new GitOperationException("commit", "No changes to commit. Working tree is clean."))
                 .when(mockGitOperation).commit(any(File.class), any(Commit.class));
     }
@@ -739,7 +748,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
             InOrder order = inOrder(mockGitOperation);
             order.verify(mockGitOperation).addFiles(any(File.class), anyList());
             order.verify(mockGitOperation).commit(any(File.class), any(Commit.class));
-            order.verify(mockGitOperation).push(any(File.class), eq(false));
+            order.verify(mockGitOperation).pushBranch(any(File.class), eq("main"));
         } finally {
             rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
         }
@@ -752,7 +761,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         // Given
         String testBranch = "main";
         String testCommitMessage = "Update descriptor";
-        String testBaseCommit = ""; // Empty to skip conflict verification
+        String testBaseCommit = BASE_COMMIT;
 
         // Create and save test data product
         DataProductRes testDataProduct = createAndSaveTestDataProduct("Updated Data Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
@@ -812,7 +821,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         // Given
         String testBranch = "main";
         String testCommitMessage = "Update descriptor";
-        String testBaseCommit = "";
+        String testBaseCommit = BASE_COMMIT;
 
         DataProductRes testDataProduct = createAndSaveTestDataProduct("Sequence Update Product", "seq-update-repo-id",
                 "test-owner-id", DataProductRepoProviderType.GITHUB);
@@ -854,7 +863,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
             InOrder order = inOrder(mockGitOperation);
             order.verify(mockGitOperation).addFiles(any(File.class), anyList());
             order.verify(mockGitOperation).commit(any(File.class), any(Commit.class));
-            order.verify(mockGitOperation).push(any(File.class), eq(false));
+            order.verify(mockGitOperation).pushBranch(any(File.class), eq("main"));
         } finally {
             rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
         }
@@ -866,7 +875,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         String testUuid = "non-existent-uuid";
         String testBranch = "main";
         String testCommitMessage = "Update descriptor";
-        String testBaseCommit = ""; // Empty to skip conflict verification
+        String testBaseCommit = BASE_COMMIT;
 
         // Setup mock for non-existent data product
         setupMockForNonExistentDataProduct();
@@ -926,15 +935,19 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
                     }
                     """;
             HttpEntity<String> entity = new HttpEntity<>(descriptorContent, headers);
+            String baseUrl = apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor";
 
-            // When - missing required parameters
-            String url = apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor";
-            ResponseEntity<String> response = rest.exchange(url, HttpMethod.PUT, entity, String.class);
+            // When / Then - each required parameter missing or blank is rejected before cloning
+            assertPutDescriptorBadRequest(baseUrl, entity, "branch");
+            assertPutDescriptorBadRequest(baseUrl + "?commitMessage=msg&baseCommit=" + BASE_COMMIT, entity, "branch");
+            assertPutDescriptorBadRequest(baseUrl + "?branch=main&commitMessage=&baseCommit=" + BASE_COMMIT, entity,
+                    "commitMessage");
+            assertPutDescriptorBadRequest(baseUrl + "?branch=main&commitMessage=msg", entity, "baseCommit");
+            assertPutDescriptorBadRequest(baseUrl + "?branch=main&commitMessage=msg&baseCommit=", entity, "baseCommit");
 
-            // Then
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-
-            // Using real service implementation with mocked Git providers
+            verify(mockGitProvider, never()).getRepository(anyString(), anyString());
+            verify(mockGitOperation, never()).readRepository(any(Repository.class), any(RepositoryPointer.class),
+                    any(Consumer.class));
         } finally {
             // Cleanup via REST endpoint
             rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
@@ -946,7 +959,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         // Given
         String testBranch = "main";
         String testCommitMessage = "Update GitLab descriptor";
-        String testBaseCommit = ""; // Empty to skip conflict verification
+        String testBaseCommit = BASE_COMMIT;
 
         // Create and save test data product with GitLab provider
         DataProductRes testDataProduct = createAndSaveTestDataProduct("GitLab Updated Product", "gitlab-repo-id", "gitlab-owner-id", DataProductRepoProviderType.GITLAB);
@@ -1002,7 +1015,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         // Given
         String testBranch = "main";
         String testCommitMessage = "Update descriptor with username";
-        String testBaseCommit = ""; // Empty to skip conflict verification
+        String testBaseCommit = BASE_COMMIT;
 
         // Create and save test data product
         DataProductRes testDataProduct = createAndSaveTestDataProduct("Username Data Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
@@ -1059,7 +1072,7 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         // Given
         String testBranch = "main";
         String testCommitMessage = "Update descriptor";
-        String testBaseCommit = ""; // Empty to skip conflict verification
+        String testBaseCommit = BASE_COMMIT;
 
         // Create and save test data product
         DataProductRes testDataProduct = createAndSaveTestDataProduct("Test Data Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
@@ -1105,11 +1118,11 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
     }
 
     @Test
-    void whenModifyDescriptorWithNoChangesThenAssertBadRequest() throws IOException, GitOperationException {
+    void whenModifyDescriptorWithNoChangesThenAssertNoOpSuccess() throws IOException, GitOperationException {
         // Given
         String testBranch = "main";
         String testCommitMessage = "Update descriptor";
-        String testBaseCommit = ""; // Empty to skip conflict verification
+        String testBaseCommit = BASE_COMMIT;
 
         // Create and save test data product
         DataProductRes testDataProduct = createAndSaveTestDataProduct("No Changes Data Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
@@ -1148,9 +1161,10 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
                 "?branch=" + testBranch + "&commitMessage=" + testCommitMessage + "&baseCommit=" + testBaseCommit;
         ResponseEntity<String> response = rest.exchange(url, HttpMethod.PUT, entity, String.class);
 
-        // Then - should return 400 Bad Request when there are no changes to commit
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody()).contains("No changes to commit");
+        // Then - identical content is a no-op: nothing is committed or pushed
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(mockGitOperation, never()).commit(any(File.class), any(Commit.class));
+        verify(mockGitOperation, never()).pushBranch(any(File.class), anyString());
 
         // Using real service implementation with mocked Git providers
         // Cleanup via REST endpoint
@@ -1538,6 +1552,348 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
         }
     }
 
+    // ==================== Descriptor edge cases ====================
+
+    @Test
+    void whenGetDescriptorWithoutReferenceThenUseDefaultBranch() {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Default Branch Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForRead();
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<JsonNode> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor",
+                    HttpMethod.GET, new HttpEntity<>(authHeaders()), JsonNode.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            ArgumentCaptor<RepositoryPointer> pointerCaptor = ArgumentCaptor.forClass(RepositoryPointer.class);
+            verify(mockGitOperation).readRepository(any(Repository.class), pointerCaptor.capture(), any(Consumer.class));
+            assertThat(pointerCaptor.getValue()).isInstanceOf(RepositoryPointerBranch.class);
+            assertThat(((RepositoryPointerBranch) pointerCaptor.getValue()).getName()).isEqualTo("main");
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenGetDescriptorAndFileDoesNotExistThenAssertNotFound() throws IOException {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Missing Descriptor Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            File emptyRepoDir = Files.createTempDirectory("mock-repo-empty-").toFile();
+            doAnswer(invocation -> {
+                invocation.getArgument(2, Consumer.class).accept(emptyRepoDir);
+                return null;
+            }).when(mockGitOperation).readRepository(any(Repository.class), any(RepositoryPointer.class), any(Consumer.class));
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor",
+                    HttpMethod.GET, new HttpEntity<>(authHeaders()), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody()).contains("Descriptor file not found");
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenDescriptorIsSymlinkOutsideRepositoryThenAssertBadRequest() throws IOException {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Symlink Descriptor Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            File outsideFile = Files.createTempFile("outside-", ".json").toFile();
+            Files.writeString(outsideFile.toPath(), "{\"secret\": true}");
+            File repoDir = Files.createTempDirectory("mock-repo-symlink-").toFile();
+            Files.createSymbolicLink(new File(repoDir, "data-product-descriptor.json").toPath(), outsideFile.toPath());
+            doAnswer(invocation -> {
+                invocation.getArgument(2, Consumer.class).accept(repoDir);
+                return null;
+            }).when(mockGitOperation).readRepository(any(Repository.class), any(RepositoryPointer.class), any(Consumer.class));
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor",
+                    HttpMethod.GET, new HttpEntity<>(authHeaders()), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody()).doesNotContain("secret");
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenCreateDataProductWithTraversalDescriptorPathThenAssertBadRequest() {
+        DataProductRes dataProductRes = new DataProductRes();
+        dataProductRes.setName("Traversal Product");
+        dataProductRes.setDomain("test-domain");
+        dataProductRes.setFqn("test-domain/traversal-product");
+        DataProductRepoRes repo = new DataProductRepoRes();
+        repo.setExternalIdentifier("test-repo-id");
+        repo.setName("Traversal Repository");
+        repo.setDescriptorRootPath("../../etc/passwd");
+        repo.setRemoteUrlHttp("https://github.com/test-repo-id.git");
+        repo.setRemoteUrlSsh("git@github.com:test-repo-id.git");
+        repo.setDefaultBranch("main");
+        repo.setProviderType(DataProductRepoProviderTypeRes.GITHUB);
+        repo.setProviderBaseUrl("https://github.com");
+        repo.setOwnerId("test-owner-id");
+        repo.setOwnerType(DataProductRepoOwnerTypeRes.ORGANIZATION);
+        dataProductRes.setDataProductRepo(repo);
+
+        ResponseEntity<String> response = rest.postForEntity(apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProductRes), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("Descriptor root path");
+    }
+
+    @Test
+    void whenDataProductHasNoRepositoryThenDescriptorEndpointsReturnBadRequest() {
+        DataProductRes dataProductRes = new DataProductRes();
+        dataProductRes.setName("No Repo Product");
+        dataProductRes.setDomain("test-domain");
+        dataProductRes.setFqn("test-domain/no-repo-product");
+        ResponseEntity<DataProductRes> created = rest.postForEntity(apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProductRes), DataProductRes.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String testUuid = created.getBody().getUuid();
+
+        try {
+            HttpHeaders headers = authHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            HttpEntity<String> entity = new HttpEntity<>("{\"dataProductDescriptor\": \"1.0.0\"}", headers);
+            String url = apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor";
+
+            ResponseEntity<String> getResponse = rest.exchange(url, HttpMethod.GET, new HttpEntity<>(authHeaders()), String.class);
+            ResponseEntity<String> postResponse = rest.exchange(url, HttpMethod.POST, entity, String.class);
+            ResponseEntity<String> putResponse = rest.exchange(
+                    url + "?branch=main&commitMessage=msg&baseCommit=" + BASE_COMMIT, HttpMethod.PUT, entity, String.class);
+
+            for (ResponseEntity<String> response : java.util.List.of(getResponse, postResponse, putResponse)) {
+                assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                assertThat(response.getBody()).contains("Data product does not have an associated repository");
+            }
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenModifyDescriptorWithStaleBaseCommitThenAssertConflict() throws IOException {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Stale Base Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForWrite();
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor?branch=main&commitMessage=msg&baseCommit=stale",
+                    HttpMethod.PUT, descriptorEntity(), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            verify(mockGitOperation, never()).pushBranch(any(File.class), anyString());
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenModifyDescriptorAndRemoteRejectsPushThenAssertConflict() throws IOException {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Rejected Push Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForWrite();
+            doThrow(new GitOperationException("pushBranch",
+                    "Remote rejected update for refs/heads/main: REJECTED_NONFASTFORWARD"))
+                    .when(mockGitOperation).pushBranch(any(File.class), eq("main"));
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor?branch=main&commitMessage=msg&baseCommit=" + BASE_COMMIT,
+                    HttpMethod.PUT, descriptorEntity(), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody()).contains("rejected");
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenInitDescriptorAndRemoteRejectsPushThenAssertConflict() throws IOException {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Rejected Init Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForWrite();
+            doThrow(new GitOperationException("pushBranch",
+                    "Remote rejected update for refs/heads/main: REJECTED_NONFASTFORWARD"))
+                    .when(mockGitOperation).pushBranch(any(File.class), eq("main"));
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor",
+                    HttpMethod.POST, descriptorEntity(), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenInitDescriptorWithUnchangedContentThenAssertNoOpSuccess() throws IOException {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Unchanged Init Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForWriteWithNoChanges();
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/descriptor",
+                    HttpMethod.POST, descriptorEntity(), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            verify(mockGitOperation, never()).commit(any(File.class), any(Commit.class));
+            verify(mockGitOperation, never()).pushBranch(any(File.class), anyString());
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    // ==================== Tag edge cases ====================
+
+    @Test
+    void whenCreateTagWithCommitHashThenCloneAtCommitAndPushOnlyTheTag() throws Exception {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Tag Commit Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForTagCreation("abc123def4567890abc123def4567890abc123de");
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            TagRes tagRequest = new TagRes();
+            tagRequest.setName("v2.0.0");
+            tagRequest.setCommitHash("abc123d");
+
+            ResponseEntity<TagRes> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/repository/tags",
+                    HttpMethod.POST, new HttpEntity<>(tagRequest, authHeaders()), TagRes.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+            assertThat(response.getBody().getCommitHash()).isEqualTo("abc123def4567890abc123def4567890abc123de");
+            ArgumentCaptor<RepositoryPointer> pointerCaptor = ArgumentCaptor.forClass(RepositoryPointer.class);
+            verify(mockGitOperation).readRepository(any(Repository.class), pointerCaptor.capture(), any(Consumer.class));
+            assertThat(pointerCaptor.getValue()).isInstanceOf(RepositoryPointerCommit.class);
+            assertThat(pointerCaptor.getValue().getRefValue()).isEqualTo("abc123d");
+            verify(mockGitOperation).pushTag(any(File.class), eq("v2.0.0"));
+            verify(mockGitOperation, never()).push(any(File.class), anyBoolean());
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenCreateTagWithoutCommitHashThenResponseCarriesBranchHeadCommit() throws Exception {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Tag Head Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForTagCreation("head-commit-sha");
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            TagRes tagRequest = new TagRes();
+            tagRequest.setName("v2.1.0");
+
+            ResponseEntity<TagRes> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/repository/tags",
+                    HttpMethod.POST, new HttpEntity<>(tagRequest, authHeaders()), TagRes.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+            assertThat(response.getBody().getCommitHash()).isEqualTo("head-commit-sha");
+            ArgumentCaptor<RepositoryPointer> pointerCaptor = ArgumentCaptor.forClass(RepositoryPointer.class);
+            verify(mockGitOperation).readRepository(any(Repository.class), pointerCaptor.capture(), any(Consumer.class));
+            assertThat(pointerCaptor.getValue()).isInstanceOf(RepositoryPointerBranch.class);
+            assertThat(pointerCaptor.getValue().getRefValue()).isEqualTo("main");
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    @Test
+    void whenCreateTagAndRemoteRejectsTagThenReturnConflict() throws Exception {
+        DataProductRes testDataProduct = createAndSaveTestDataProduct("Tag Rejected Product", "test-repo-id", "test-owner-id", DataProductRepoProviderType.GITHUB);
+        String testUuid = testDataProduct.getUuid();
+
+        try {
+            setupMockGitOperationForTagCreation("head-commit-sha");
+            doThrow(new GitOperationException("pushTag",
+                    "Remote rejected update for refs/tags/v1.0.0: REJECTED_ALREADY_EXISTS"))
+                    .when(mockGitOperation).pushTag(any(File.class), eq("v1.0.0"));
+            when(mockGitProvider.getRepository("test-repo-id", "test-owner-id")).thenReturn(Optional.of(buildMockRepository()));
+
+            TagRes tagRequest = new TagRes();
+            tagRequest.setName("v1.0.0");
+
+            ResponseEntity<String> response = rest.exchange(
+                    apiUrl(RoutesV2.DATA_PRODUCTS) + "/" + testUuid + "/repository/tags",
+                    HttpMethod.POST, new HttpEntity<>(tagRequest, authHeaders()), String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody()).contains("rejected");
+        } finally {
+            rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + testUuid));
+        }
+    }
+
+    private void assertPutDescriptorBadRequest(String url, HttpEntity<String> entity, String expectedParameter) {
+        ResponseEntity<String> response = rest.exchange(url, HttpMethod.PUT, entity, String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("Missing required parameter: " + expectedParameter);
+    }
+
+    private HttpHeaders authHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("x-odm-gpauth-type", "PAT");
+        headers.set("x-odm-gpauth-param-token", "test-token");
+        return headers;
+    }
+
+    private HttpEntity<String> descriptorEntity() {
+        HttpHeaders headers = authHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return new HttpEntity<>("""
+                {
+                    "dataProductDescriptor": "1.0.0",
+                    "info": {
+                        "name": "Test Data Product",
+                        "version": "1.0.0"
+                    }
+                }
+                """, headers);
+    }
+
+    private Repository buildMockRepository() {
+        Repository mockRepository = new Repository();
+        mockRepository.setId("test-repo-id");
+        mockRepository.setName("test-repo");
+        mockRepository.setCloneUrlHttp("https://github.com/test-owner/test-repo.git");
+        mockRepository.setCloneUrlSsh("git@github.com:test-owner/test-repo.git");
+        mockRepository.setDefaultBranch("main");
+        mockRepository.setOwnerId("test-owner-id");
+        return mockRepository;
+    }
+
     // ==================== Helper Methods for Tag Creation ====================
 
     private DataProductRes createAndSaveTestDataProductWithAdditionalRepo(
@@ -1589,6 +1945,9 @@ public class DataProductDescriptorControllerIT extends RegistryApplicationIT {
 
         // Mock getLatestCommitSha to return the provided commit SHA (for default branch case)
         when(mockGitOperation.getHeadSha(any(File.class), anyString()))
+                .thenReturn(commitSha);
+        // Commit pointer case: the clone is checked out at the requested commit
+        when(mockGitOperation.getCheckedOutCommitSha(any(File.class)))
                 .thenReturn(commitSha);
 
         // Mock addTag to do nothing (tag creation)

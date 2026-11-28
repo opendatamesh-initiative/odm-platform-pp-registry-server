@@ -7,6 +7,7 @@ import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRep
 import org.opendatamesh.platform.pp.registry.dataproduct.services.core.DataProductsService;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.exceptions.InternalException;
+import org.opendatamesh.platform.pp.registry.exceptions.NotFoundException;
 import org.opendatamesh.platform.pp.registry.exceptions.ResourceConflictException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.descriptor.GetDescriptorOptionsRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.descriptor.InitDescriptorCommandRes;
@@ -27,7 +28,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,7 +53,7 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
         GitReference referencePointer = new GitReference(optRef.tag(), optRef.branch(), optRef.commit());
         logger.info("Getting descriptor for dataProductUuid={}, referencePointer={}", dataProductUuid,
                 referencePointer);
-        DataProductRepo dataProductRepo = dataProductsService.findOne(dataProductUuid).getDataProductRepo();
+        DataProductRepo dataProductRepo = findDataProductRepo(dataProductUuid);
         logger.info(
                 "Resolved data product repo: providerType={}, providerBaseUrl={}, descriptorRootPath={}, remoteUrl={}",
                 dataProductRepo.getProviderType(), dataProductRepo.getProviderBaseUrl(),
@@ -66,7 +66,7 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
                 .getRepository(dataProductRepo.getExternalIdentifier(), dataProductRepo.getOwnerId())
                 .orElseThrow(() -> new BadRequestException(
                         "No remote repository was found for data product with id " + dataProductRepo.getUuid()));
-        RepositoryPointer repositoryPointer = buildRepositoryPointer(referencePointer);
+        RepositoryPointer repositoryPointer = buildRepositoryPointer(referencePointer, dataProductRepo.getDefaultBranch());
         logger.info("Built repository pointer for externalId={}, ownerId={}", dataProductRepo.getExternalIdentifier(),
                 dataProductRepo.getOwnerId());
         AtomicReference<JsonNode> descriptor = new AtomicReference<>();
@@ -74,14 +74,15 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
             provider.gitOperation().readRepository(gitRepo, repositoryPointer, repository -> {
                 logger.info("Repository cloned/checked out at {} for dataProductUuid={}", repository.getAbsolutePath(),
                         dataProductUuid);
+                Path descriptorPath = DescriptorPathResolver.resolve(repository, dataProductRepo.getDescriptorRootPath());
+                if (!Files.isRegularFile(descriptorPath)) {
+                    logger.info("Descriptor file does not exist at: {} for repository: {}",
+                            dataProductRepo.getDescriptorRootPath(), dataProductRepo.getRemoteUrlHttp());
+                    throw new NotFoundException("Descriptor file not found at path "
+                            + dataProductRepo.getDescriptorRootPath() + " for data product " + dataProductUuid);
+                }
                 try {
-                    File descriptorFile = new File(repository, dataProductRepo.getDescriptorRootPath());
-                    if (!descriptorFile.exists()) {
-                        logger.info("Descriptor file does not exist at: {} for repository: {}",
-                                dataProductRepo.getDescriptorRootPath(), dataProductRepo.getRemoteUrlHttp());
-                        return;
-                    }
-                    descriptor.set(new ObjectMapper().readTree(descriptorFile));
+                    descriptor.set(new ObjectMapper().readTree(descriptorPath.toFile()));
                     logger.info("Successfully read and parsed descriptor from {} for dataProductUuid={}",
                             dataProductRepo.getDescriptorRootPath(), dataProductUuid);
                 } catch (JsonProcessingException e) {
@@ -99,9 +100,6 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
             throw new BadRequestException(
                     "Failed to get repository content for data product " + dataProductUuid + ": " + e.getMessage(), e);
         }
-        if (descriptor.get() == null) {
-            logger.info("No descriptor content returned for dataProductUuid={} (e.g. file missing)", dataProductUuid);
-        }
         return descriptor.get();
     }
 
@@ -112,7 +110,7 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
         String authorEmail = options.getAuthorEmail();
         logger.info("Initializing descriptor for dataProductUuid={}, branch={}, authorName={}", dataProductUuid, branch,
                 authorName);
-        DataProductRepo dataProductRepo = dataProductsService.findOne(dataProductUuid).getDataProductRepo();
+        DataProductRepo dataProductRepo = findDataProductRepo(dataProductUuid);
         logger.info(
                 "Resolved data product repo: providerType={}, providerBaseUrl={}, descriptorRootPath={}, defaultBranch={}",
                 dataProductRepo.getProviderType(), dataProductRepo.getProviderBaseUrl(),
@@ -127,32 +125,14 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
                 .getRepository(dataProductRepo.getExternalIdentifier(), dataProductRepo.getOwnerId())
                 .orElseThrow(() -> new BadRequestException(
                         "No remote repository was found for data product with id " + dataProductRepo.getUuid()));
-        RepositoryPointer repositoryPointer = buildRepositoryPointer(new GitReference(null, targetBranch, null));
+        RepositoryPointer repositoryPointer = new RepositoryPointerBranch(targetBranch);
 
         try {
             provider.gitOperation().readRepository(gitRepo, repositoryPointer, repository -> {
                 logger.info("Repository checked out at {} for init descriptor, dataProductUuid={}",
                         repository.getAbsolutePath(), dataProductUuid);
-                try {
-                    Path descriptorPath = Paths.get(repository.getAbsolutePath(),
-                            dataProductRepo.getDescriptorRootPath());
-                    Files.createDirectories(Optional.ofNullable(descriptorPath.getParent()).orElse(Paths.get("")));
-                    logger.info("Created parent directories for descriptor path: {}", descriptorPath);
-                    Files.writeString(descriptorPath, content.toPrettyString(), StandardCharsets.UTF_8);
-                    logger.info("Wrote descriptor content to {}", descriptorPath);
-
-                    File descriptorFile = new File(repository, dataProductRepo.getDescriptorRootPath());
-                    provider.gitOperation().addFiles(repository, List.of(descriptorFile));
-                    logger.info("Staged descriptor file for commit");
-                    provider.gitOperation().commit(repository,
-                            new Commit("Init Commit", authorName, authorEmail));
-
-                    provider.gitOperation().push(repository, false);
-                } catch (IOException e) {
-                    logger.warn("I/O error during descriptor initialization for dataProductUuid={}: {}",
-                            dataProductUuid, e.getMessage(), e);
-                    throw new InternalException("Failed to write or create descriptor file: " + e.getMessage(), e);
-                }
+                writeCommitAndPushDescriptor(provider, repository, dataProductRepo, content, targetBranch,
+                        new Commit("Init Commit", authorName, authorEmail));
             });
         } catch (GitOperationException e) {
             logger.warn("Failed to initialize repository for dataProductUuid={}: {}", dataProductUuid,
@@ -171,7 +151,8 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
         logger.info(
                 "Updating descriptor for dataProductUuid={}, branch={}, commitMessage={}, baseCommit={}, authorName={}",
                 dataProductUuid, branch, commitMessage, baseCommit, authorName);
-        DataProductRepo dataProductRepo = dataProductsService.findOne(dataProductUuid).getDataProductRepo();
+        DataProductRepo dataProductRepo = findDataProductRepo(dataProductUuid);
+        validateUpdateDescriptorOptions(branch, commitMessage, baseCommit);
         logger.info("Resolved data product repo: providerType={}, providerBaseUrl={}, descriptorRootPath={}",
                 dataProductRepo.getProviderType(), dataProductRepo.getProviderBaseUrl(),
                 dataProductRepo.getDescriptorRootPath());
@@ -183,36 +164,16 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
                 .getRepository(dataProductRepo.getExternalIdentifier(), dataProductRepo.getOwnerId())
                 .orElseThrow(() -> new BadRequestException(
                         "No remote repository was found for data product with id " + dataProductRepo.getUuid()));
-        RepositoryPointer repositoryPointer = buildRepositoryPointer(new GitReference(null, branch, null));
+        RepositoryPointer repositoryPointer = new RepositoryPointerBranch(branch);
 
         try {
             provider.gitOperation().readRepository(gitRepo, repositoryPointer, repository -> {
                 logger.info("Repository checked out at {} for update descriptor, dataProductUuid={}",
                         repository.getAbsolutePath(), dataProductUuid);
-                try {
-                    validateBaseCommit(branch, baseCommit, repository, provider);
-                    if (StringUtils.hasText(baseCommit)) {
-                        logger.info("Base commit validated: {}", baseCommit);
-                    }
-
-                    Path descriptorPath = Paths.get(repository.getAbsolutePath(), dataProductRepo.getDescriptorRootPath());
-                    Files.writeString(descriptorPath, content.toPrettyString(), StandardCharsets.UTF_8);
-                    logger.info("Wrote updated descriptor content to {}", descriptorPath);
-
-                    File descriptorFile = new File(repository, dataProductRepo.getDescriptorRootPath());
-                    provider.gitOperation().addFiles(repository, List.of(descriptorFile));
-                    logger.info("Staged descriptor file for commit");
-
-                    provider.gitOperation().commit(repository,
-                            new Commit(commitMessage, authorName, authorEmail));
-
-                    provider.gitOperation().push(repository, false);
-
-                } catch (IOException e) {
-                    logger.warn("I/O error during descriptor update for dataProductUuid={}: {}", dataProductUuid,
-                            e.getMessage(), e);
-                    throw new InternalException("Failed to write descriptor file: " + e.getMessage(), e);
-                }
+                validateBaseCommit(branch, baseCommit, repository, provider);
+                logger.info("Base commit validated: {}", baseCommit);
+                writeCommitAndPushDescriptor(provider, repository, dataProductRepo, content, branch,
+                        new Commit(commitMessage, authorName, authorEmail));
             });
         } catch (GitOperationException e) {
             logger.warn("Failed to update repository descriptor for data product {}: {}", dataProductUuid, e.getMessage(), e);
@@ -220,33 +181,83 @@ public class DataProductsDescriptorServiceImpl implements DataProductsDescriptor
         }
     }
 
-    private void validateBaseCommit(String branch, String baseCommit, File repository, GitProvider provider) {
-        if (StringUtils.hasText(baseCommit)) {
-            String headCommit = provider.gitOperation().getHeadSha(repository, branch);
-            if (!baseCommit.equals(headCommit)) {
-                throw new ResourceConflictException(
-                        "Conflict detected: base commit " + baseCommit + " does not match latest commit " + headCommit
-                );
-            }
+    private DataProductRepo findDataProductRepo(String dataProductUuid) {
+        return Optional.ofNullable(dataProductsService.findOne(dataProductUuid).getDataProductRepo())
+                .orElseThrow(() -> new BadRequestException("Data product does not have an associated repository"));
+    }
+
+    private void validateUpdateDescriptorOptions(String branch, String commitMessage, String baseCommit) {
+        if (!StringUtils.hasText(branch)) {
+            throw new BadRequestException("Missing required parameter: branch");
+        }
+        if (!StringUtils.hasText(commitMessage)) {
+            throw new BadRequestException("Missing required parameter: commitMessage");
+        }
+        if (!StringUtils.hasText(baseCommit)) {
+            throw new BadRequestException("Missing required parameter: baseCommit");
         }
     }
 
-    private RepositoryPointer buildRepositoryPointer(GitReference pointer) {
+    /**
+     * Writes the descriptor, then commits and pushes it to {@code branch}. When the content is
+     * identical to the one already in the repository there is nothing to commit and the operation
+     * is a no-op.
+     */
+    private void writeCommitAndPushDescriptor(GitProvider provider, File repository, DataProductRepo dataProductRepo,
+                                              JsonNode content, String branch, Commit commit) {
+        Path descriptorPath = DescriptorPathResolver.resolve(repository, dataProductRepo.getDescriptorRootPath());
+        try {
+            Files.createDirectories(descriptorPath.getParent());
+            Files.writeString(descriptorPath, content.toPrettyString(), StandardCharsets.UTF_8);
+            logger.info("Wrote descriptor content to {}", descriptorPath);
+        } catch (IOException e) {
+            logger.warn("I/O error while writing descriptor file {}: {}", descriptorPath, e.getMessage(), e);
+            throw new InternalException("Failed to write or create descriptor file: " + e.getMessage(), e);
+        }
+
+        provider.gitOperation().addFiles(repository, List.of(descriptorPath.toFile()));
+        logger.info("Staged descriptor file for commit");
+        if (provider.gitOperation().isWorkingTreeClean(repository)) {
+            logger.info("Descriptor content is unchanged on branch {}: nothing to commit", branch);
+            return;
+        }
+        provider.gitOperation().commit(repository, commit);
+        GitPushSupport.pushBranch(provider.gitOperation(), repository, branch);
+        logger.info("Pushed descriptor commit to branch {}", branch);
+    }
+
+    private void validateBaseCommit(String branch, String baseCommit, File repository, GitProvider provider) {
+        String headCommit = provider.gitOperation().getHeadSha(repository, branch);
+        if (!baseCommit.equals(headCommit)) {
+            throw new ResourceConflictException(
+                    "Conflict detected: base commit " + baseCommit + " does not match latest commit " + headCommit
+            );
+        }
+    }
+
+    private RepositoryPointer buildRepositoryPointer(GitReference pointer, String defaultBranch) {
         return switch (pointer.type()) {
             case TAG -> new RepositoryPointerTag(pointer.tag());
             case BRANCH -> new RepositoryPointerBranch(pointer.branch());
             case COMMIT -> new RepositoryPointerCommit(pointer.commit());
+            case DEFAULT_BRANCH -> {
+                if (!StringUtils.hasText(defaultBranch)) {
+                    throw new BadRequestException(
+                            "No tag, branch or commit was specified and the repository has no default branch");
+                }
+                yield new RepositoryPointerBranch(defaultBranch);
+            }
         };
     }
 
     private record GitReference(String tag, String branch, String commit) {
-        enum VersionType {TAG, BRANCH, COMMIT}
+        enum VersionType {TAG, BRANCH, COMMIT, DEFAULT_BRANCH}
 
         VersionType type() {
-            if (tag != null) return VersionType.TAG;
-            if (branch != null) return VersionType.BRANCH;
-            if (commit != null) return VersionType.COMMIT;
-            return VersionType.BRANCH;
+            if (StringUtils.hasText(tag)) return VersionType.TAG;
+            if (StringUtils.hasText(branch)) return VersionType.BRANCH;
+            if (StringUtils.hasText(commit)) return VersionType.COMMIT;
+            return VersionType.DEFAULT_BRANCH;
         }
     }
 
