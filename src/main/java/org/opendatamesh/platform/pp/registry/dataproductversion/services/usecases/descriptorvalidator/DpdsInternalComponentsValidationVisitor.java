@@ -16,7 +16,7 @@ class DpdsInternalComponentsValidationVisitor implements InternalComponentsVisit
 
     @Override
     public void visit(ApplicationComponent component) {
-        if (component == null) return;
+        if (component == null || DpdsValidationHelpers.isReferenceObject(component)) return;
 
         String fieldPath = state.currentApplicationComponentFieldPath != null ? state.currentApplicationComponentFieldPath : "internalComponents.applicationComponents[]";
 
@@ -32,7 +32,7 @@ class DpdsInternalComponentsValidationVisitor implements InternalComponentsVisit
 
     @Override
     public void visit(InfrastructuralComponent component) {
-        if (component == null) return;
+        if (component == null || DpdsValidationHelpers.isReferenceObject(component)) return;
 
         String fieldPath = state.currentInfrastructuralComponentFieldPath != null ? state.currentInfrastructuralComponentFieldPath : "internalComponents.infrastructuralComponents[]";
 

@@ -166,6 +166,47 @@ class DpdsDescriptorValidatorTest {
                 .isInstanceOf(BadRequestException.class);
     }
 
+    @Test
+    void whenPortsAndComponentsAreReferenceObjectsThenNoException() throws IOException {
+        // Given - DPDS Reference Objects carry only "$ref": name/version live in the referenced document
+        ObjectNode descriptor = loadMinimalDescriptorMutable();
+        ObjectNode interfaceComponents = (ObjectNode) descriptor.get("interfaceComponents");
+        interfaceComponents.putArray("outputPorts").addObject().put("$ref", "ports/output-port.json");
+        interfaceComponents.putArray("inputPorts").addObject().put("$ref", "ports/input-port.json");
+        ObjectNode internalComponents = descriptor.putObject("internalComponents");
+        internalComponents.putArray("applicationComponents").addObject().put("$ref", "components/app.json");
+        internalComponents.putArray("infrastructuralComponents").addObject().put("$ref", "components/infra.json");
+
+        // When & Then
+        validator.validateDescriptor(descriptor);
+    }
+
+    @Test
+    void whenPromisesApiIsReferenceObjectThenNoException() throws IOException {
+        // Given
+        ObjectNode descriptor = loadMinimalDescriptorMutable();
+        ObjectNode port = ((ObjectNode) descriptor.get("interfaceComponents")).putArray("outputPorts").addObject();
+        port.put("name", "orders");
+        port.put("version", "1.0.0");
+        port.putObject("promises").putObject("api").put("$ref", "apis/orders-api.json");
+
+        // When & Then
+        validator.validateDescriptor(descriptor);
+    }
+
+    @Test
+    void whenInlinePortMissesNameAndVersionThenThrowBadRequestException() throws IOException {
+        // Given - an inline port (no "$ref") is still validated
+        ObjectNode descriptor = loadMinimalDescriptorMutable();
+        ((ObjectNode) descriptor.get("interfaceComponents")).putArray("outputPorts").addObject().put("description", "no name");
+
+        // When & Then
+        assertThatThrownBy(() -> validator.validateDescriptor(descriptor))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("name")
+                .hasMessageContaining("version");
+    }
+
     private JsonNode loadDescriptor(String resourcePath) throws IOException {
         InputStream inputStream = getClass().getClassLoader().getResourceAsStream("test-data/" + resourcePath);
         if (inputStream == null) {
