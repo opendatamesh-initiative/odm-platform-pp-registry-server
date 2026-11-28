@@ -72,6 +72,114 @@ public class DataProductControllerIT extends RegistryApplicationIT {
     }
 
     @Test
+    public void whenCreateDataProductWithTheUuidOfAnExistingOneThenANewDataProductIsCreated() {
+        // Given - an existing data product with a repository
+        DataProductRes existing = new DataProductRes();
+        existing.setName("whenCreateWithExistingUuid-existing");
+        existing.setDomain("whenCreateWithExistingUuid-domain");
+        existing.setFqn("whenCreateWithExistingUuid.existing");
+        existing.setDataProductRepo(repoRes("existing-repo"));
+        ResponseEntity<DataProductRes> existingResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(existing),
+                DataProductRes.class
+        );
+        assertThat(existingResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        DataProductRes created = existingResponse.getBody();
+
+        // A new data product carrying the identifiers of the existing one (and of its repository)
+        DataProductRes other = new DataProductRes();
+        other.setUuid(created.getUuid());
+        other.setName("whenCreateWithExistingUuid-other");
+        other.setDomain("whenCreateWithExistingUuid-domain");
+        other.setFqn("whenCreateWithExistingUuid.other");
+        DataProductRepoRes otherRepo = repoRes("other-repo");
+        otherRepo.setUuid(created.getDataProductRepo().getUuid());
+        other.setDataProductRepo(otherRepo);
+
+        // When
+        ResponseEntity<DataProductRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(other),
+                DataProductRes.class
+        );
+
+        // Then - a new row is inserted and the existing data product is left untouched
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody().getUuid()).isNotNull().isNotEqualTo(created.getUuid());
+        assertThat(response.getBody().getDataProductRepo().getUuid()).isNotEqualTo(created.getDataProductRepo().getUuid());
+
+        DataProductRes existingAfter = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()),
+                DataProductRes.class
+        ).getBody();
+        assertThat(existingAfter.getName()).isEqualTo(existing.getName());
+        assertThat(existingAfter.getFqn()).isEqualTo(existing.getFqn());
+        assertThat(existingAfter.getDataProductRepo().getName()).isEqualTo("existing-repo");
+
+        // Cleanup
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()));
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + response.getBody().getUuid()));
+    }
+
+    @Test
+    public void whenCreateDataProductWithAnUnknownUuidThenItIsCreatedWithAGeneratedUuid() {
+        // Given
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setUuid("00000000-0000-0000-0000-000000000000");
+        dataProduct.setName("whenCreateWithUnknownUuid-product");
+        dataProduct.setDomain("whenCreateWithUnknownUuid-domain");
+        dataProduct.setFqn("whenCreateWithUnknownUuid.fqn");
+
+        // When
+        ResponseEntity<DataProductRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProduct),
+                DataProductRes.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody().getUuid()).isNotNull().isNotEqualTo(dataProduct.getUuid());
+
+        // Cleanup
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + response.getBody().getUuid()));
+    }
+
+    @Test
+    public void whenCreateDataProductWithFqnDifferingOnlyInCaseThenReturnConflict() {
+        // Given
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName("whenCreateWithFqnCase-product");
+        dataProduct.setDomain("whenCreateWithFqnCase-domain");
+        dataProduct.setFqn("whenCreateWithFqnCase.fqn");
+        ResponseEntity<DataProductRes> createResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProduct),
+                DataProductRes.class
+        );
+        assertThat(createResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        DataProductRes duplicate = new DataProductRes();
+        duplicate.setName("whenCreateWithFqnCase-other");
+        duplicate.setDomain("whenCreateWithFqnCase-domain");
+        duplicate.setFqn("WHENCREATEWITHFQNCASE.FQN");
+
+        // When
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(duplicate),
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        // Cleanup
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + createResponse.getBody().getUuid()));
+    }
+
+    @Test
     public void whenGetDataProductByIdThenReturnDataProduct() {
         // Given - Create and save data product
         DataProductRes dataProduct = new DataProductRes();
@@ -1741,4 +1849,19 @@ public class DataProductControllerIT extends RegistryApplicationIT {
         when(mockGitProvider.listTags(any(), any())).thenReturn(mockPage);
     }
 
+
+    private DataProductRepoRes repoRes(String name) {
+        DataProductRepoRes repo = new DataProductRepoRes();
+        repo.setName(name);
+        repo.setExternalIdentifier("test-org/" + name);
+        repo.setDescriptorRootPath("/descriptors");
+        repo.setRemoteUrlHttp("https://github.com/test-org/" + name + ".git");
+        repo.setRemoteUrlSsh("git@github.com:test-org/" + name + ".git");
+        repo.setDefaultBranch("main");
+        repo.setProviderType(DataProductRepoProviderTypeRes.GITHUB);
+        repo.setProviderBaseUrl("https://github.com");
+        repo.setOwnerId("test-org");
+        repo.setOwnerType(DataProductRepoOwnerTypeRes.ORGANIZATION);
+        return repo;
+    }
 }

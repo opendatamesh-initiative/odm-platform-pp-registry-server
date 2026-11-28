@@ -23,6 +23,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -153,6 +154,16 @@ public class DataProductVersionCrudServiceImpl extends GenericMappedAndFilteredC
     @Override
     public Page<DataProductVersion> findAllFiltered(Pageable pageable, DataProductVersionSearchOptions searchOptions) {
         throw new NotImplemented("Paginated reads are not supported for DataProductVersionCrudService");
+    }
+
+    @Override
+    protected void clearIdentifiers(DataProductVersion dataProductVersion) {
+        dataProductVersion.setUuid(null);
+        if (dataProductVersion.getAdditionalTags() != null) {
+            dataProductVersion.getAdditionalTags().stream()
+                    .filter(Objects::nonNull)
+                    .forEach(additionalTag -> additionalTag.setSequenceId(null));
+        }
     }
 
     @Override

@@ -95,6 +95,11 @@ public class DescriptorVariableCrudServiceImpl extends GenericMappedAndFilteredC
     }
 
     @Override
+    protected void clearIdentifiers(DescriptorVariable descriptorVariable) {
+        descriptorVariable.setSequenceId(null);
+    }
+
+    @Override
     protected void beforeCreation(DescriptorVariable descriptorVariable) {
         validateNaturalKeyConstraints(descriptorVariable, null);
     }
