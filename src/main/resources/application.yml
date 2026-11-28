@@ -40,6 +40,12 @@ spring:
     scheduling:
       thread-name-prefix: registry-scheduling-
 
+odm:
+  http-client:
+    timeout-seconds: 60
+    max-connections: 50
+    max-connections-per-route: 20
+
 info:
   version: @project.version@
   name: @project.name@

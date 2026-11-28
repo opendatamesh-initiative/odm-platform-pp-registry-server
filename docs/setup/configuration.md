@@ -129,6 +129,18 @@ odm:
       version: '1'
 ```
 
+## Outbound HTTP client (optional)
+
+One pooled HTTP client is shared by every outbound call (Notification, Policy, Git providers).
+
+| Property                                    | Purpose                                                 | Default |
+| ------------------------------------------- | ------------------------------------------------------- | ------- |
+| `odm.http-client.timeout-seconds`           | Connect, connection-request and response timeout        | `60`    |
+| `odm.http-client.max-connections`           | Maximum pooled connections across all target hosts      | `50`    |
+| `odm.http-client.max-connections-per-route` | Maximum pooled connections per target host              | `20`    |
+
+Env vars: `ODM_HTTPCLIENT_TIMEOUTSECONDS`, `ODM_HTTPCLIENT_MAXCONNECTIONS`, `ODM_HTTPCLIENT_MAXCONNECTIONSPERROUTE`.
+
 ## Asynchronous processing (optional)
 
 Notifications received from the Notification service are processed asynchronously on Spring Boot's task executor, bounded in base YAML through `spring.task.execution.pool.*` (`core-size: 4`, `max-size: 16`, `queue-capacity: 500`). When the pool and the queue are full, new dispatches are rejected and the observer endpoint answers with an error status instead of accepting them.
