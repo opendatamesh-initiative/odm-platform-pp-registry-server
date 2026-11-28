@@ -1,6 +1,6 @@
 server:
   port: 8080
-  baseUrl: http://localhost:8080
+  base-url: http://localhost:8080
 
 registry:
   observer:

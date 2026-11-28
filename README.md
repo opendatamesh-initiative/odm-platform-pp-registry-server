@@ -91,7 +91,7 @@ docker pull opendatamesh/odm-platform-registry:2.0.11
 
 1. Provision **PostgreSQL**, **Notification**, and optionally **Policy**
 2. Inject configuration (`DB_*` and/or `SPRING_APPLICATION_JSON`)
-3. Run the container and point `server.baseUrl` at a reachable Registry URL
+3. Run the container and point `server.base-url` at a reachable Registry URL
 
 | Guide | Link |
 |:------|:-----|

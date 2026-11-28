@@ -21,7 +21,7 @@ There is no `latest` tag: always pin a version. Tags before `2.0.0` are ODM Plat
 | Dependency | Required | Notes |
 | --- | --- | --- |
 | PostgreSQL | Yes | Flyway creates and migrates the schema on startup. |
-| [Notification service](https://hub.docker.com/r/opendatamesh/odm-platform-notification) | Yes, for the approval lifecycle | The Registry registers itself as an observer and receives events on `server.baseUrl`. |
+| [Notification service](https://hub.docker.com/r/opendatamesh/odm-platform-notification) | Yes, for the approval lifecycle | The Registry registers itself as an observer and receives events on `server.base-url`. |
 | Policy service | No | When it is disabled, the Registry approves requests automatically. |
 
 ## Quick start
@@ -53,7 +53,7 @@ docker run --name odm-registry -p 8080:8080 \
   -e DB_USERNAME=registry \
   -e DB_PASSWORD=change-me \
   -e SPRING_APPLICATION_JSON='{
-    "server": { "baseUrl": "https://registry.example.com" },
+    "server": { "base-url": "https://registry.example.com" },
     "odm": { "product-plane": {
       "notification-service": { "active": true, "address": "http://notification.example.com:8006" },
       "policy-service": { "active": true, "address": "http://policy.example.com:8005", "version": "1" }
@@ -62,7 +62,7 @@ docker run --name odm-registry -p 8080:8080 \
   opendatamesh/odm-platform-registry:<version>
 ```
 
-`server.baseUrl` must be a URL the Notification service can reach: it's where the Registry receives events.
+`server.base-url` must be a URL the Notification service can reach: it's where the Registry receives events.
 
 ## Environment variables
 
@@ -83,7 +83,7 @@ Every property can be set with `SPRING_APPLICATION_JSON` or as an environment va
 
 | Property | Description | Default |
 | --- | --- | --- |
-| `server.baseUrl` | Externally reachable URL of the Registry, used as the Notification observer callback. Required when Notification is active. | `http://localhost:8080` |
+| `server.base-url` | Externally reachable URL of the Registry, used as the Notification observer callback. Required when Notification is active. | `http://localhost:8080` |
 | `server.port` | HTTP port. | `8080` |
 | `spring.jpa.properties.hibernate.default_schema` | Database schema used by Hibernate and Flyway. Lowercase only. | `odm_registry` |
 | `odm.product-plane.notification-service.active` | Send and receive lifecycle events through the Notification service. When `true`, the Registry checks the connection on startup. | none, required |

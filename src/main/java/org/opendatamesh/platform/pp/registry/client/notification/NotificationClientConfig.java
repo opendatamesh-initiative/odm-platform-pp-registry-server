@@ -13,7 +13,16 @@ import java.util.List;
 @Configuration
 public class NotificationClientConfig {
     private static final Logger logger = LoggerFactory.getLogger(NotificationClientConfig.class);
-    @Value("${server.baseUrl}")
+
+    /**
+     * Observer callback base URL. Read through the canonical name {@code server.base-url} so that relaxed binding
+     * applies (env {@code SERVER_BASE_URL} or {@code SERVER_BASEURL}, YAML/JSON {@code base-url} or {@code baseUrl}).
+     * The legacy {@code server.baseUrl} lookup is kept as a fallback for property sources that do not support
+     * relaxed binding.
+     */
+    static final String BASE_URL_PLACEHOLDER = "${server.base-url:${server.baseUrl:http://localhost:8080}}";
+
+    @Value(BASE_URL_PLACEHOLDER)
     private String baseUrl;
     @Value("${registry.observer.name:registry2.0}")
     private String observerName;

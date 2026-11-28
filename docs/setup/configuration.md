@@ -11,7 +11,7 @@ Complete minimal example for Cloud Run / containers (Notification + Policy V1). 
 ```yaml
 server:
   port: 8080
-  baseUrl: https://registry.example.com # required: observer callback base URL
+  base-url: https://registry.example.com # required: observer callback base URL
 
 spring:
   datasource:
@@ -40,7 +40,7 @@ When Policy is **inactive**, set `odm.product-plane.policy-service.active: false
 
 ```bash
 docker run -p 8080:8080 \
-  -e SPRING_APPLICATION_JSON='{"server":{"port":8080,"baseUrl":"https://registry.example.com"},"spring":{"datasource":{"url":"jdbc:postgresql://db:5432/registry","username":"your_username","password":"your_password"},"jpa":{"properties":{"hibernate":{"default_schema":"odm_registry"}}}},"odm":{"product-plane":{"notification-service":{"address":"http://notification-service:8006","active":true},"policy-service":{"active":true,"address":"http://policy-service:8005","version":"1"}}}}' \
+  -e SPRING_APPLICATION_JSON='{"server":{"port":8080,"base-url":"https://registry.example.com"},"spring":{"datasource":{"url":"jdbc:postgresql://db:5432/registry","username":"your_username","password":"your_password"},"jpa":{"properties":{"hibernate":{"default_schema":"odm_registry"}}}},"odm":{"product-plane":{"notification-service":{"address":"http://notification-service:8006","active":true},"policy-service":{"active":true,"address":"http://policy-service:8005","version":"1"}}}}' \
   odm-registry-server
 ```
 
@@ -48,16 +48,18 @@ docker run -p 8080:8080 \
 
 ## Server
 
-| Property         | Purpose                                                                      | Default                                 | Manage when                                                                  |
-| ---------------- | ---------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
-| `server.baseUrl` | Externally reachable base URL used as the Notification **observer callback** | `http://localhost:8080` in base YAML    | **Must** set to a URL Notification can reach whenever Notification is active |
-| `server.port`    | HTTP listen port                                                             | `8080` (some local profiles use `8086`) | **Should** set if you do not use the default                                 |
+| Property          | Purpose                                                                      | Default                                 | Manage when                                                                  |
+| ----------------- | ---------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
+| `server.base-url` | Externally reachable base URL used as the Notification **observer callback** | `http://localhost:8080` in base YAML    | **Must** set to a URL Notification can reach whenever Notification is active |
+| `server.port`     | HTTP listen port                                                             | `8080` (some local profiles use `8086`) | **Should** set if you do not use the default                                 |
 
 ```yaml
 server:
   port: 8080
-  baseUrl: https://registry.example.com
+  base-url: https://registry.example.com
 ```
+
+`server.base-url` can also be set with the env var `SERVER_BASE_URL` (or `SERVER_BASEURL`). The former key `server.baseUrl` (e.g. `"baseUrl"` in `SPRING_APPLICATION_JSON`) is still accepted.
 
 ## Database
 
@@ -142,7 +144,7 @@ Used when registering with Notification. Defaults are fine for a single Registry
 | `registry.observer.name`        | Unique observer name in Notification | `registry2.0`          |
 | `registry.observer.displayName` | Human-readable name                  | `Registry service 2.0` |
 
-`server.baseUrl` is still the callback address (see [Server](#server)).
+`server.base-url` is still the callback address (see [Server](#server)).
 
 ## How to pass configuration
 
