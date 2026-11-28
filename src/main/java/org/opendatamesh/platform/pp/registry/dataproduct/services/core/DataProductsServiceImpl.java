@@ -119,6 +119,7 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
         validateLength("External identifier", dataProductRepo.getExternalIdentifier(), 255);
         validateLength("Default branch", dataProductRepo.getDefaultBranch(), 255);
         validateLength("Descriptor root path", dataProductRepo.getDescriptorRootPath(), 500);
+        validateDescriptorRootPath(dataProductRepo.getDescriptorRootPath());
         validateLength("HTTP remote URL", dataProductRepo.getRemoteUrlHttp(), 500);
         validateLength("SSH remote URL", dataProductRepo.getRemoteUrlSsh(), 500);
         validateLength("Provider base URL", dataProductRepo.getProviderBaseUrl(), 500);
@@ -182,6 +183,25 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
     private void validateRequired(String fieldName, String value) {
         if (!StringUtils.hasText(value)) {
             throw new BadRequestException(fieldName + " is required");
+        }
+    }
+
+    /**
+     * The descriptor root path is resolved inside the cloned repository, so it must not be able to
+     * point outside of it. A leading '/' is accepted and means the repository root.
+     */
+    private void validateDescriptorRootPath(String descriptorRootPath) {
+        String invalidPathMessage = "Descriptor root path must be a path relative to the repository root, "
+                + "without '..' segments, backslashes or drive letters: " + descriptorRootPath;
+        if (descriptorRootPath.indexOf('\\') >= 0
+                || descriptorRootPath.indexOf('\0') >= 0
+                || descriptorRootPath.matches("^[A-Za-z]:.*")) {
+            throw new BadRequestException(invalidPathMessage);
+        }
+        for (String segment : descriptorRootPath.split("/")) {
+            if (segment.equals("..")) {
+                throw new BadRequestException(invalidPathMessage);
+            }
         }
     }
 
