@@ -126,6 +126,10 @@ odm:
       version: '1'
 ```
 
+## Asynchronous processing (optional)
+
+Notifications received from the Notification service are processed asynchronously on Spring Boot's task executor, bounded in base YAML through `spring.task.execution.pool.*` (`core-size: 4`, `max-size: 16`, `queue-capacity: 500`). When the pool and the queue are full, new dispatches are rejected and the observer endpoint answers with an error status instead of accepting them.
+
 ## V1 compatibility (optional)
 
 Only if you still serve `/api/v1` clients or care about legacy FQN→id mapping. Details: [V1 backward compatibility](../service/v1-backward-compatibility.md).

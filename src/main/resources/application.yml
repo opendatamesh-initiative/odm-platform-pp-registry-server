@@ -24,6 +24,19 @@ spring:
       hibernate:
         default_schema: odm_registry
         ddl-auto: validate
+  task:
+    # Executor for @Async methods (e.g. processing of Notification service dispatches)
+    execution:
+      thread-name-prefix: registry-async-
+      pool:
+        core-size: 4
+        max-size: 16
+        queue-capacity: 500
+      shutdown:
+        await-termination: true
+        await-termination-period: 30s
+    scheduling:
+      thread-name-prefix: registry-scheduling-
 
 info:
   version: @project.version@
