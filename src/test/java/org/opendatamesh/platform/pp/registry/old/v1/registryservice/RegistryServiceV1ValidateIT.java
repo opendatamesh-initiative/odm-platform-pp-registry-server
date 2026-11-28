@@ -38,7 +38,9 @@ import static org.mockito.Mockito.*;
         "odm.product-plane.policy-service.active=true",
         "odm.product-plane.policy-service.version=1",
         "odm.product-plane.policy-service.address=http://localhost:9999",
-        "odm.product-plane.registry-service.v1.descriptor.parser.version=1",
+        // Legacy single key (earlier releases), in the 1.x.y form: selects the old parser for /validate/report
+        // through the fallback of odm.product-plane.policy-service.descriptor.parser.version
+        "odm.descriptor.parser.version=1.0.0",
         "spring.main.allow-bean-definition-overriding=true"
 })
 @Import(RegistryServiceV1ValidateIT.ValidateReportTestConfig.class)
@@ -372,6 +374,55 @@ class RegistryServiceV1ValidateIT extends RegistryApplicationIT {
     }
 
     /*
+    Scenario: Policy validation ignores data product versions that are not approved when choosing the currentState
+      Given one data product with an APPROVED version 1.0.0 and a more recent PENDING version 1.1.0
+      When the client POSTs to /api/v1/pp/registry/validate/report with validatePolicies=true and a descriptor with the same FQN
+      Then the evaluation request has currentState set to the most recent APPROVED version (1.0.0), as in Registry V1
+    */
+    @Test
+    void whenMostRecentDataProductVersionIsPendingThenPolicyValidatedWithMostRecentApprovedAsCurrentState() throws IOException {
+        // Given
+        String fqn = "urn:dpds:qualityDemo:dataproducts:test1:1";
+        DataProductRes dataProduct = createDataProductWithFqn(fqn, "test1");
+        DataProductVersionRes version100 = createDataProductVersionWithContent(dataProduct, "1.0.0", loadDescriptor("dpds-v1.0.0.json"));
+        DataProductVersionRes version110 = createDataProductVersionWithContent(dataProduct, "1.1.0", loadDescriptor("dpds-v1.1.0.json"),
+                DataProductVersionValidationStateRes.PENDING);
+
+        RegistryV1DataProductValidationRequestResource request = new RegistryV1DataProductValidationRequestResource();
+        request.setValidateSyntax(false);
+        request.setValidatePolicies(true);
+        request.setDataProductVersion(loadDescriptor("dpds-v1.2.0.json"));
+
+        PolicyResValidationResponse mockPolicyResponse = new PolicyResValidationResponse();
+        mockPolicyResponse.setResult(true);
+        mockPolicyResponse.setPolicyResults(List.of());
+        when(policyClient.validateInput(any(), eq(false))).thenReturn(mockPolicyResponse);
+        ArgumentCaptor<PolicyResPolicyEvaluationRequest> requestCaptor = ArgumentCaptor.forClass(PolicyResPolicyEvaluationRequest.class);
+
+        // When
+        ResponseEntity<RegistryV1DataProductValidationResponseResource> response = rest.postForEntity(
+                apiUrlFromString("/api/v1/pp/registry/validate/report"),
+                new HttpEntity<>(request),
+                RegistryV1DataProductValidationResponseResource.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(policyClient, times(2)).validateInput(requestCaptor.capture(), eq(false));
+        PolicyResPolicyEvaluationRequest dpvRequest = requestCaptor.getAllValues().stream()
+                .filter(r -> r.getEvent() == PolicyResPolicyEvaluationRequest.EventType.DATA_PRODUCT_VERSION_CREATION)
+                .findFirst()
+                .orElseThrow();
+        assertThat(versionFromEventInfo(dpvRequest.getCurrentState())).isEqualTo("1.0.0");
+        assertThat(versionFromEventInfo(dpvRequest.getAfterState())).isEqualTo("1.2.0");
+
+        // Cleanup
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/" + version100.getUuid()));
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/" + version110.getUuid()));
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + dataProduct.getUuid()));
+    }
+
+    /*
     Scenario: When validating policies, both existing data product version content and passed descriptor are parsed with the old parser and passed to the policy client in the event format
       Given one data product (one FQN) with two data product versions already saved in the registry (same DP, different versions)
       When the client POSTs to /api/v1/pp/registry/validate/report with validatePolicies=true and a descriptor (same FQN, e.g. new version)
@@ -455,13 +506,18 @@ class RegistryServiceV1ValidateIT extends RegistryApplicationIT {
     }
 
     private DataProductVersionRes createDataProductVersionWithContent(DataProductRes dataProduct, String version, JsonNode content) {
+        return createDataProductVersionWithContent(dataProduct, version, content, DataProductVersionValidationStateRes.APPROVED);
+    }
+
+    private DataProductVersionRes createDataProductVersionWithContent(DataProductRes dataProduct, String version, JsonNode content,
+                                                                      DataProductVersionValidationStateRes validationState) {
         DataProductVersionRes dataProductVersion = new DataProductVersionRes();
         dataProductVersion.setDataProduct(dataProduct);
         dataProductVersion.setTag(version);
         dataProductVersion.setVersionNumber(version);
         dataProductVersion.setName("test-version-" + version);
         dataProductVersion.setDescription("Test");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(validationState);
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
         dataProductVersion.setContent(content);

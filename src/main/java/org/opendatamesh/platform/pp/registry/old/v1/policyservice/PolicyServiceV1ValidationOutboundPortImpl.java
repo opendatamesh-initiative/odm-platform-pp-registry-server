@@ -4,21 +4,15 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.opendatamesh.dpds.exceptions.ParseException;
-import org.opendatamesh.dpds.location.DescriptorLocation;
-import org.opendatamesh.dpds.location.UriLocation;
 import org.opendatamesh.dpds.model.DataProductVersionDPDS;
 import org.opendatamesh.dpds.model.info.InfoDPDS;
-import org.opendatamesh.dpds.parser.DPDSParser;
 import org.opendatamesh.dpds.parser.IdentifierStrategy;
-import org.opendatamesh.dpds.parser.IdentifierStrategyFactory;
-import org.opendatamesh.dpds.parser.ParseOptions;
-import org.opendatamesh.dpds.parser.ParseResult;
 import org.opendatamesh.dpds.utils.ObjectMapperFactory;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.old.v1.policyservice.NotificationEventHandlerDpvPublicationRequested.RegistryV1DataProductVersionEventState;
 import org.opendatamesh.platform.pp.registry.old.v1.registryservice.RegistryV1DataProductResource;
 import org.opendatamesh.platform.pp.registry.old.v1.registryservice.RegistryV1DataProductValidationResult;
+import org.opendatamesh.platform.pp.registry.old.v1.registryservice.RegistryV1OldDescriptorParser;
 import org.opendatamesh.platform.pp.registry.old.v1.registryservice.RegistryV1PolicyValidationOutboundPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -95,13 +89,14 @@ class PolicyServiceV1ValidationOutboundPortImpl implements RegistryV1PolicyValid
     /*
      * Builds the event state { "dataProductVersion": { ... } } expected by Policy Service V1 consumers,
      * the same format used during publication (see NotificationEventHandlerDpvPublicationRequested).
-     * With descriptor parser version 1 the content is the output of the old 1.x parser, to keep existing policies working.
+     * The parser version is odm.product-plane.policy-service.descriptor.parser.version, as during publication:
+     * with version 1 the content is the output of the old 1.x parser, to keep existing policies working.
      */
     private JsonNode descriptorAsEventState(JsonNode descriptor) {
-        if (descriptorParserVersion.matches("^1(\\\\..+){0,2}$")) {
+        if (RegistryV1OldDescriptorParser.isOldParserVersion(descriptorParserVersion)) {
             log.info("Using old descriptor parser to parse Data Product Version content.");
             try {
-                return toJsonNode(new RegistryV1DataProductVersionEventState(parseDescriptorWithOldParser(descriptor)));
+                return toJsonNode(new RegistryV1DataProductVersionEventState(RegistryV1OldDescriptorParser.parse(descriptor, identifierStrategy)));
             } catch (Exception e) {
                 log.warn("Error when parsing descriptor using old parser: {}, returning the unmodified descriptor.", e.getMessage(), e);
             }
@@ -156,26 +151,6 @@ class PolicyServiceV1ValidationOutboundPortImpl implements RegistryV1PolicyValid
             return new ObjectMapper().readTree(outputObject);
         } catch (JsonProcessingException e) {
             return outputObject;
-        }
-    }
-
-    private DataProductVersionDPDS parseDescriptorWithOldParser(JsonNode descriptorJson) {
-        try {
-            String descriptorContent = new ObjectMapper().writeValueAsString(descriptorJson);
-            DPDSParser descriptorParser = new DPDSParser(
-                    "https://raw.githubusercontent.com/opendatamesh-initiative/odm-specification-dpdescriptor/main/schemas/",
-                    "1.0.0",
-                    "1.0.0"
-            );
-            DescriptorLocation location = new UriLocation(descriptorContent);
-            ParseOptions options = new ParseOptions();
-            options.setIdentifierStrategy(IdentifierStrategyFactory.getDefault());
-            ParseResult result = descriptorParser.parse(location, options);
-            return result.getDescriptorDocument();
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to convert descriptor JSON to string", e);
-        } catch (ParseException e) {
-            throw new IllegalStateException("Failed to parse data product version descriptor", e);
         }
     }
 

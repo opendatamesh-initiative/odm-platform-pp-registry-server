@@ -83,9 +83,9 @@ The `RegistryV1Controller` exposes the following endpoints under the base path `
 | `GET`  | `/api/v1/pp/registry/products`                                           | Returns a list of Data Products matching the given FQN (v1.x.x format)                               | **Query:**<br/>- `fqn`: Fully qualified name filter (exact match, case-insensitive). If omitted, returns an empty list.                                                                   | List of `RegistryV1DataProductResource` with: `id`, `fullyQualifiedName`, `description`, `domain`                                                                            | • **Legacy Client Integration**: List/find products by FQN without migrating to newer API<br/>• **Search by FQN**: Uses the same search pattern as core (DataProductSearchOptions by FQN)                        |
 | `GET`  | `/api/v1/pp/registry/products/{uuid}`                                    | Retrieves a Data Product by identifier in the v1.x.x format                                           | **Path:**<br/>- `uuid`: Data Product identifier (supports both FQN-derived ID from `IdentifierStrategy.getId(fqn)` and real V2 data product UUID)                                                                                                        | `RegistryV1DataProductResource` with: `id`, `fullyQualifiedName`, `description`, `domain`                                                                                    | • **Legacy Client Integration**: Get product metadata without migrating to newer API<br/>• **Dual ID Support**: Use either FQN-derived ID (legacy) or database UUID (V2)                                        |
 | `GET`  | `/api/v1/pp/registry/products/{id}/versions/{version}`                   | Retrieves a Data Product Version descriptor in the v1.x.x format with variable placeholders resolved | **Path:**<br/>- `id`: Data Product identifier (supports both old parser ID generated from FQN and database UUID)<br/>- `version`: Version number<br/><br/>**Query (optional):**<br/>- `format`: Serialization format (`canonical` default, `normalized`) | JSON string containing the Data Product Version descriptor with all `${variableName}` placeholders replaced by their actual values                                           | • **Legacy Client Integration**: Retrieve descriptors without migrating to newer API versions<br/>• **Variable Resolution**: Get fully resolved descriptors with variables substituted<br/>• **Format Compatibility**: Support canonical/normalized formats for legacy clients |
-| `GET`  | `/api/v1/pp/registry/products/{id}/versions/{version}/variables`         | Retrieves all descriptor variables for a specific Data Product Version                               | **Path:**<br/>- `id`: Data Product identifier (supports both old parser ID generated from FQN and database UUID)<br/>- `version`: Version number                                                                                                         | List of `RegistryV1VariableResource` objects with:<br/>- `id`: Variable sequence identifier<br/>- `variableName`: Variable key<br/>- `variableValue`: Current variable value | • **Variable Discovery**: Discover all variables referenced in a descriptor<br/>• **Variable Management**: View all customizable variables<br/>• **Auto-Initialization**: Automatically creates missing variables from descriptor placeholders with default values             |
-| `PUT`  | `/api/v1/pp/registry/products/{id}/versions/{version}/variables/{varId}` | Updates the value of a specific descriptor variable                                                  | **Path:**<br/>- `id`: Data Product identifier (supports both old parser ID generated from FQN and database UUID)<br/>- `version`: Version number<br/>- `varId`: Variable sequence identifier<br/><br/>**Query:**<br/>- `value`: New value to assign      | Updated `RegistryV1VariableResource` object                                                                                                                                  | • **Variable Configuration**: Set custom values (environment URLs, credentials, config params)<br/>• **Dynamic Descriptor Resolution**: Customize descriptors at runtime<br/>• **Environment-Specific Values**: Different values per environment (dev/staging/prod)            |
-| `POST` | `/api/v1/pp/registry/validate/report`                                    | Returns a V1 validation report for a Data Product Version descriptor (syntax and/or policy validation) | **Body:** `RegistryV1DataProductValidationRequestResource`<br/>- `validateSyntax`: run structural validation (default `true`)<br/>- `validatePolicies`: run policy validation via Policy Service V1 (default `true`)<br/>- `dataProductVersion`: DPDS descriptor (JSON) | `RegistryV1DataProductValidationResponseResource`: `syntaxValidationResult` (when syntax requested), `policiesValidationResults` (map of policy name → result). Always 200 OK; validity is in the body. On policy client exception returns 500 with `ServerError`. | • **Syntax-Only**: Request `validateSyntax=true`, `validatePolicies=false` — get descriptor structure outcome; `policiesValidationResults` empty<br/>• **Policy-Only**: Request `validatePolicies=true`, `validateSyntax=false` — get policy results per evaluated policy<br/>• **Both**: Request both flags — syntax + policy results; policy client invoked for data product and data product version policies<br/>• **Syntax Failures**: Invalid descriptor (e.g. missing `info`) → `syntaxValidationResult.validated=false`, `validationOutput` with error details<br/>• **Policy Failures**: Policy service returns violation → corresponding entry in `policiesValidationResults` with `validated=false`<br/>• **Policy Disabled**: If Policy Service is not active and `validatePolicies=true`, response includes `PolicyServiceNotActive` in `policiesValidationResults` with explanatory message<br/>• **Policy State**: When validating policies, currentState = most recent existing DPV for same FQN; afterState = passed descriptor; both parsed with old parser and sent in event format to Policy Service V1 |
+| `GET`  | `/api/v1/pp/registry/products/{id}/versions/{version}/variables`         | Retrieves all descriptor variables for a specific Data Product Version                               | **Path:**<br/>- `id`: Data Product identifier (supports both old parser ID generated from FQN and database UUID)<br/>- `version`: Version number                                                                                                         | List of `RegistryV1VariableResource` objects (V1 contract) with:<br/>- `id`: Variable sequence identifier<br/>- `name`: Variable key<br/>- `value`: Current variable value | • **Variable Discovery**: Discover all variables referenced in a descriptor<br/>• **Variable Management**: View all customizable variables<br/>• **Auto-Initialization**: Automatically creates missing variables from descriptor placeholders with default values             |
+| `PUT`  | `/api/v1/pp/registry/products/{id}/versions/{version}/variables/{varId}` | Updates the value of a specific descriptor variable                                                  | **Path:**<br/>- `id`: Data Product identifier (supports both old parser ID generated from FQN and database UUID)<br/>- `version`: Version number<br/>- `varId`: Variable sequence identifier<br/><br/>**Query:**<br/>- `value`: New value to assign      | Updated `RegistryV1VariableResource` object (`id`, `name`, `value`)                                                                                                                                  | • **Variable Configuration**: Set custom values (environment URLs, credentials, config params)<br/>• **Dynamic Descriptor Resolution**: Customize descriptors at runtime<br/>• **Environment-Specific Values**: Different values per environment (dev/staging/prod)            |
+| `POST` | `/api/v1/pp/registry/validate/report`                                    | Returns a V1 validation report for a Data Product Version descriptor (syntax and/or policy validation) | **Body:** `RegistryV1DataProductValidationRequestResource`<br/>- `validateSyntax`: run structural validation (default `true`)<br/>- `validatePolicies`: run policy validation via Policy Service V1 (default `true`)<br/>- `dataProductVersion`: DPDS descriptor (JSON) | `RegistryV1DataProductValidationResponseResource`: `syntaxValidationResult` (when syntax requested), `policiesValidationResults` (map of policy name → result). Always 200 OK; validity is in the body. On policy client exception returns 500 with `ServerError`. | • **Syntax-Only**: Request `validateSyntax=true`, `validatePolicies=false` — get descriptor structure outcome; `policiesValidationResults` empty<br/>• **Policy-Only**: Request `validatePolicies=true`, `validateSyntax=false` — get policy results per evaluated policy<br/>• **Both**: Request both flags — syntax + policy results; policy client invoked for data product and data product version policies<br/>• **Syntax Failures**: Invalid descriptor (e.g. missing `info`) → `syntaxValidationResult.validated=false`, `validationOutput` with error details<br/>• **Policy Failures**: Policy service returns violation → corresponding entry in `policiesValidationResults` with `validated=false`<br/>• **Policy Disabled**: If Policy Service is not active and `validatePolicies=true`, response includes `PolicyServiceNotActive` in `policiesValidationResults` with explanatory message<br/>• **Policy State**: When validating policies, currentState = most recent existing APPROVED DPV for same FQN; afterState = passed descriptor; both sent in event format to Policy Service V1 (parsed with the old parser when `odm.product-plane.policy-service.descriptor.parser.version` is 1) |
 
 **Technical Details**:
 
@@ -97,22 +97,32 @@ The `RegistryV1Controller` exposes the following endpoints under the base path `
       the standard UUID format.
     - The lookup performs a case-insensitive comparison against both formats, ensuring compatibility with both legacy
       and current systems.
+    - The legacy id is a hash of the FQN, so it cannot be queried directly: when the id is not a database UUID, all the
+      Data Products are scanned page by page (sorted by UUID), so the lookup works with any number of Data Products.
+- **Published versions only**: the descriptor and variables endpoints only serve `APPROVED` Data Product Versions, as
+  Registry V1 only exposed published versions. `PENDING` and `REJECTED` versions return `404 Not Found`.
 - Variable placeholders (`${variableName}`) are extracted from descriptors and can be managed via the variables
   endpoints
 - Variable values are properly escaped when used in descriptor serialization to ensure valid JSON output
+- Variables are serialized as `{"id", "name", "value"}`, the Registry V1 contract expected by V1 clients (e.g. DevOps
+  V1). The names `variableName`/`variableValue` used by earlier releases of this layer are still accepted on input
 - The Get Variables endpoint automatically creates missing variables referenced in descriptors but not yet stored in the
   database
 - **Validate Report**: The POST validate/report endpoint returns HTTP 200 for all validation outcomes; validity is
   expressed in the response body (`syntaxValidationResult.validated`, per-policy `validated` in `policiesValidationResults`).
-  When policy validation is requested, the most recent existing Data Product Version for the same FQN is used as
-  `currentState` (beforeState) and the request descriptor as `afterState`; both are parsed with the old parser and sent
-  to the Policy Service V1 in event format. If the policy client throws an unexpected exception, the endpoint returns
+  When policy validation is requested, the most recent existing `APPROVED` Data Product Version for the same FQN is used as
+  `currentState` (beforeState) and the request descriptor as `afterState`; both are sent to the Policy Service V1 in
+  event format, in the same shape used during publication: they are parsed with the old parser when
+  `odm.product-plane.policy-service.descriptor.parser.version` selects it (see the Policy Service configuration below). If the policy client throws an unexpected exception, the endpoint returns
   500 with error type `ServerError`.
 
 > [!NOTE]
 > This layer maintains strict backward compatibility by using the **old Data Product Descriptor parser** (from
 `org.opendatamesh.dpds.parser` v1.x.x dependencies). This ensures that the JSON structure and serialization format
 > exactly match what the Registry V1 produced, preserving compatibility with legacy clients and tools.
+> The old parser is used for transformation only: schema validation is disabled, so parsing never downloads the DPDS
+> JSON schema. If the old parser cannot transform a descriptor, the stored descriptor is returned unchanged (a warning is
+> logged).
 
 ### Configuration
 
@@ -132,12 +142,15 @@ odm:
 
 | Property                | Description                                                                                                                                                                        | Required | Default Value      |
 |-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------|
-| `odm.organization.name` | Organization name used by the IdentifierStrategy to generate IDs from Data Product FQNs. This ensures that IDs generated by the old parser match those expected by legacy clients. | No       | `org.opendatamesh` |
+| `odm.organization.name` | Organization name used by the IdentifierStrategy of the old parser, in the legacy id lookup, in the Policy Service V1 integration (data product id sent to the policies) and when the old parser generates missing FQNs (`urn:<organization>:...`). | No       | `org.opendatamesh` |
+| `odm.product-plane.registry-service.v1.descriptor.parser.version` | Descriptor parser for the Registry V1 descriptor endpoint: any `1.x` value (`1`, `1.0`, `1.0.0`) = old 1.x parser (transforms content), any other value (e.g. `2`) = descriptor as stored. Falls back to the legacy key `odm.descriptor.parser.version` when not set. | No | `1` |
 
 **Important Notes**:
 
-- The `IdentifierStrategy` uses this organization name to generate consistent IDs from FQNs, matching the behavior of
-  Registry V1.
+- The `IdentifierStrategy` uses this organization name, matching the behavior of Registry V1. The same strategy bean is
+  used by every v1 path (descriptor endpoint, legacy id lookup, `/validate/report`, Policy Service V1 event handlers).
+- Data Product ids are derived from the FQN only (name-based UUID); the organization name is used when the old parser
+  has to generate an FQN that is missing in the descriptor.
 - If you're migrating from Registry V1, ensure this value matches the organization name used in your previous
   installation to maintain ID compatibility.
 - Changing this value will result in different IDs being generated for the same FQNs, which may break compatibility with
@@ -168,6 +181,12 @@ The integration follows an event-driven pattern:
       process to complete.
     - **Rejected**: Emits a rejection event (e.g., `EventEmittedDataProductInitializationRejected`), halting the
       process.
+    - **Evaluation failure**: If the evaluation cannot be performed (policy client error, empty response, request
+      mapping error), the failure is logged with its cause and a rejection event is emitted, so the resource does not
+      stay pending. A failure while emitting the approval or rejection outcome is not turned into a rejection: it
+      propagates, so the notification is marked as failed.
+4. **Policy input**: the states sent to the Policy Service omit null fields, in both the publication handlers and
+   `/validate/report` (e.g. a missing data product description is omitted, not sent as `""`).
 
 ### Components
 
@@ -204,8 +223,13 @@ odm:
 | `odm.product-plane.policy-service.active`                    | Enables the Policy Service integration                                                                                   | Yes      | `true`                       |
 | `odm.product-plane.policy-service.version`                   | Specifies the Policy Service version. Set to `1` to activate the retro-compatibility package.                            | Yes      | `1`                          |
 | `odm.product-plane.policy-service.address`                   | The base URL of the Policy Service V1 instance.                                                                          | Yes      | e.g. `http://localhost:8001` |
-| `odm.product-plane.registry-service.v1.descriptor.parser.version` | Descriptor parser for Registry API v1 backward-compatibility paths: `1` = old 1.x parser (transforms content), `2` = pass descriptor as-is. | No       | `1` (default)                |
-| `odm.product-plane.policy-service.descriptor.parser.version` | Descriptor parser when sending descriptors to Policy v1 (e.g. publication handler): `1` = old parser, `2` = pass descriptor as-is. | No       | `2` (default)                |
+| `odm.product-plane.policy-service.descriptor.parser.version` | Descriptor parser for every descriptor sent to Policy Service V1, both on publication and in `/api/v1/pp/registry/validate/report`: any `1.x` value (`1`, `1.0`, `1.0.0`) = old 1.x parser, any other value (e.g. `2`) = descriptor as stored. Falls back to the legacy key `odm.descriptor.parser.version` when not set. | No       | `2` (default)                |
+| `odm.descriptor.parser.version` | Legacy single key of earlier releases, still honoured as fallback for both parser version keys above. | No | not set |
+
+> [!IMPORTANT]
+> `/api/v1/pp/registry/validate/report` follows `odm.product-plane.policy-service.descriptor.parser.version` (default `2`),
+> so it sends the same shape as publication. Earlier releases used the registry key (default `1`) for this endpoint:
+> set the policy-service key to `1` to keep the old parser output in validation reports.
 
 When these properties are set, the application will load the `OldV1` configuration classes (
 `PolicyServiceV1Configuration`, `PolicyClientV1Config`) and disable the V2/current implementation if it's conditional on

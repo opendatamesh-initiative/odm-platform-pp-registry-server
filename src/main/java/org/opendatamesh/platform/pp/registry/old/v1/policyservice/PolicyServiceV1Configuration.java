@@ -19,32 +19,34 @@ public class PolicyServiceV1Configuration {
 
     @Value("${odm.product-plane.notification-service.active}")
     private boolean notificationServiceActive;
-    @Value("${odm.product-plane.policy-service.descriptor.parser.version:2}")
+    // Parser used for every descriptor sent to Policy Service V1 (publication and /validate/report).
+    // Falls back to the legacy single key odm.descriptor.parser.version, used by earlier releases.
+    @Value("${odm.product-plane.policy-service.descriptor.parser.version:${odm.descriptor.parser.version:2}}")
     private String descriptorParserVersion;
-    @Value("${odm.product-plane.registry-service.v1.descriptor.parser.version:1}")
-    private String registryV1DescriptorParserVersion;
 
     @Bean
     public NotificationEventHandler notificationEventHandlerDpInitializationRequested(
             NotificationClient notificationClient,
-            PolicyClientV1 policyClient) {
+            PolicyClientV1 policyClient,
+            IdentifierStrategy identifierStrategy) {
         logger.info("Registering NotificationEventHandlerDpInitializationRequested");
-        return new NotificationEventHandlerDpInitializationRequested(notificationClient, policyClient);
+        return new NotificationEventHandlerDpInitializationRequested(notificationClient, policyClient, identifierStrategy);
     }
 
     @Bean
     public NotificationEventHandler notificationEventHandlerDpvPublicationRequested(
             NotificationClient notificationClient,
-            PolicyClientV1 policyClient) {
+            PolicyClientV1 policyClient,
+            IdentifierStrategy identifierStrategy) {
         logger.info("Registering NotificationEventHandlerDpvPublicationRequested (odm.product-plane.policy-service.descriptor.parser.version={})", descriptorParserVersion);
-        return new NotificationEventHandlerDpvPublicationRequested(notificationClient, policyClient, descriptorParserVersion);
+        return new NotificationEventHandlerDpvPublicationRequested(notificationClient, policyClient, descriptorParserVersion, identifierStrategy);
     }
 
     @Bean
     public RegistryV1PolicyValidationOutboundPort registryV1PolicyValidationOutboundPort(
             PolicyClientV1 policyClient,
             IdentifierStrategy identifierStrategy) {
-        logger.info("Registering Registry V1 policy validation through Policy Service V1 (odm.product-plane.registry-service.v1.descriptor.parser.version={})", registryV1DescriptorParserVersion);
-        return new PolicyServiceV1ValidationOutboundPortImpl(policyClient, identifierStrategy, registryV1DescriptorParserVersion);
+        logger.info("Registering Registry V1 policy validation through Policy Service V1 (odm.product-plane.policy-service.descriptor.parser.version={})", descriptorParserVersion);
+        return new PolicyServiceV1ValidationOutboundPortImpl(policyClient, identifierStrategy, descriptorParserVersion);
     }
 }

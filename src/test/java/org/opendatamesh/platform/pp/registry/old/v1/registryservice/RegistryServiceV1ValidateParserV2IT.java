@@ -34,7 +34,9 @@ import static org.mockito.Mockito.*;
         "odm.product-plane.policy-service.active=true",
         "odm.product-plane.policy-service.version=1",
         "odm.product-plane.policy-service.address=http://localhost:9999",
-        "odm.product-plane.registry-service.v1.descriptor.parser.version=2",
+        // /validate/report follows the policy-service parser version (as publication), not the registry v1 one
+        "odm.product-plane.policy-service.descriptor.parser.version=2",
+        "odm.product-plane.registry-service.v1.descriptor.parser.version=1",
         "spring.main.allow-bean-definition-overriding=true"
 })
 @Import(RegistryServiceV1ValidateParserV2IT.ValidateReportParserV2TestConfig.class)
@@ -62,7 +64,7 @@ class RegistryServiceV1ValidateParserV2IT extends RegistryApplicationIT {
 
     /*
     Scenario: With descriptor parser version 2, policy validation passes the raw descriptors in event format
-      Given the registry is configured with registry-service.v1.descriptor.parser.version=2
+      Given the registry is configured with policy-service.descriptor.parser.version=2 (and registry-service.v1.descriptor.parser.version=1)
       And one data product with one data product version already saved in the registry
       When the client POSTs to /api/v1/pp/registry/validate/report with validatePolicies=true and a descriptor with the same FQN
       Then the policy client is invoked for data product version policy evaluation
@@ -138,7 +140,7 @@ class RegistryServiceV1ValidateParserV2IT extends RegistryApplicationIT {
         dataProductVersion.setVersionNumber(version);
         dataProductVersion.setName("test-version-" + version);
         dataProductVersion.setDescription("Test");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
         dataProductVersion.setContent(content);
