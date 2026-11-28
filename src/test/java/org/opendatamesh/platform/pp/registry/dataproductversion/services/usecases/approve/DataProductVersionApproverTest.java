@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -37,6 +41,16 @@ class DataProductVersionApproverTest {
 
     @Mock
     private TransactionalOutboundPort transactionalPort;
+
+    @BeforeEach
+    void runAfterCommitActionsImmediately() {
+        // Simulates a committed transaction: the actions registered to run after the commit are run right away
+        lenient().doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doAfterCommit(any(Runnable.class));
+    }
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -216,6 +230,45 @@ class DataProductVersionApproverTest {
         verify(persistencePort).findByUuid(dataProductVersion.getUuid());
         verify(persistencePort).save(any(DataProductVersion.class));
         verify(notificationsPort).emitDataProductVersionPublished(dataProductVersion);
+        verify(presenter).presentDataProductVersionApproved(dataProductVersion);
+
+        // Verify that validation state is set to APPROVED
+        verify(persistencePort).save(argThat(savedDataProductVersion ->
+                DataProductVersionValidationState.APPROVED.equals(savedDataProductVersion.getValidationState())));
+    }
+
+    @Test
+    void whenTransactionDoesNotCommitThenPublishedEventIsNotEmitted() {
+        // Given
+        DataProductVersion dataProductVersion = createDataProductVersionWithDataProduct(
+                "test-uuid-123", "Test Version", "v1.0.0", 
+                DataProductVersionValidationState.PENDING, 
+                DataProductValidationState.APPROVED);
+        DataProductVersionApproveCommand command = new DataProductVersionApproveCommand(dataProductVersion);
+
+        when(persistencePort.findByUuid(dataProductVersion.getUuid())).thenReturn(dataProductVersion);
+        when(persistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
+
+        doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doInTransaction(any(Runnable.class));
+        // The transaction does not commit: the actions registered to run after the commit never run
+        doNothing().when(transactionalPort).doAfterCommit(any(Runnable.class));
+
+        DataProductVersionApprover approver = new DataProductVersionApprover(
+                command, presenter, notificationsPort, persistencePort, transactionalPort);
+
+        // When
+        approver.execute();
+
+        // Then
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
+        verify(transactionalPort).doAfterCommit(any(Runnable.class));
+        verify(persistencePort).findByUuid(dataProductVersion.getUuid());
+        verify(persistencePort).save(any(DataProductVersion.class));
+        verify(notificationsPort, never()).emitDataProductVersionPublished(dataProductVersion);
         verify(presenter).presentDataProductVersionApproved(dataProductVersion);
 
         // Verify that validation state is set to APPROVED

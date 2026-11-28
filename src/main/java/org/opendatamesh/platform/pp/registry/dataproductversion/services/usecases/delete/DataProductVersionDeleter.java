@@ -39,7 +39,7 @@ class DataProductVersionDeleter implements UseCase {
             // Delete the data product version
             persistencePort.delete(dataProductVersion);
 
-            notificationsPort.emitDataProductVersionDeleted(dataProductVersion);
+            transactionalPort.doAfterCommit(() -> notificationsPort.emitDataProductVersionDeleted(dataProductVersion));
             presenter.presentDataProductVersionDeleted(dataProductVersion);
         });
     }

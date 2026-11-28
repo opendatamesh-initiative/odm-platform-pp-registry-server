@@ -5,6 +5,7 @@ import org.opendatamesh.platform.pp.registry.dataproductversion.entities.DataPro
 import org.opendatamesh.platform.pp.registry.dataproductversion.services.core.DataProductVersionCrudService;
 import org.opendatamesh.platform.pp.registry.dataproductversion.services.core.DataProductVersionsQueryService;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionSearchOptions;
+import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionValidationStateRes;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -30,10 +31,12 @@ class DataProductVersionPublisherDataProductVersionPersistenceOutboundPortImpl i
     }
 
     @Override
-    public Optional<DataProductVersionShort> findLatestByDataProductUuidExcludingUuid(String dataProductUuid, String excludeUuid) {
+    public Optional<DataProductVersionShort> findLatestApprovedByDataProductUuidExcludingUuid(String dataProductUuid, String excludeUuid) {
         DataProductVersionSearchOptions filter = new DataProductVersionSearchOptions();
         filter.setDataProductUuid(dataProductUuid);
-        // Request 2 results: the first will be the current version (to exclude), the second will be the previous version
+        // Only an APPROVED version is a meaningful "previous version" (PENDING or REJECTED ones are not published)
+        filter.setValidationState(DataProductVersionValidationStateRes.APPROVED);
+        // Request 2 results: one of them may be the version to exclude
         Pageable pageable = PageRequest.of(0, 2, Sort.by(Sort.Direction.DESC, "createdAt"));
         return dataProductVersionsQueryService.findAllShort(pageable, filter)
                 .stream()

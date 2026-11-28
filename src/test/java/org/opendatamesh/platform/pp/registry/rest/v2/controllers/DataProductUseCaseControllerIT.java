@@ -1150,6 +1150,168 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
         cleanupDataProduct(created.getUuid());
     }
 
+    @Test
+    public void whenUpdateDocumentationFieldsWithTheRepoReturnedByGetThenRepoIsUpdatedInPlace() {
+        // Given - the client sends back the repository as returned by GET, uuid included
+        DataProductRes created = createDataProductWithRootRepo("test-update-fields-repo-from-get");
+        DataProductRes fetched = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()),
+                DataProductRes.class
+        ).getBody();
+        String repoUuid = fetched.getDataProductRepo().getUuid();
+        assertThat(repoUuid).isNotNull();
+
+        DataProductRepoRes repo = fetched.getDataProductRepo();
+        repo.setDefaultBranch("develop");
+        repo.setDescription("Updated root repository");
+
+        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
+        updateFields.setUuid(created.getUuid());
+        updateFields.setDataProductRepo(repo);
+        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
+        updateCommand.setDataProduct(updateFields);
+
+        // When
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
+                new HttpEntity<>(updateCommand),
+                DataProductDocumentationFieldsUpdateResultRes.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        DataProductRes afterUpdate = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()),
+                DataProductRes.class
+        ).getBody();
+        assertThat(afterUpdate.getDataProductRepo().getUuid()).isEqualTo(repoUuid);
+        assertThat(afterUpdate.getDataProductRepo().getDefaultBranch()).isEqualTo("develop");
+        assertThat(afterUpdate.getDataProductRepo().getDescription()).isEqualTo("Updated root repository");
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsOmitsRepoThenExistingRepoIsUnchanged() {
+        // Given
+        DataProductRes created = createDataProductWithRootRepo("test-update-fields-omit-repo");
+
+        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
+        updateFields.setUuid(created.getUuid());
+        updateFields.setDisplayName("Updated Display Name");
+        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
+        updateCommand.setDataProduct(updateFields);
+
+        // When
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
+                new HttpEntity<>(updateCommand),
+                DataProductDocumentationFieldsUpdateResultRes.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        DataProductRes afterUpdate = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()),
+                DataProductRes.class
+        ).getBody();
+        assertThat(afterUpdate.getDisplayName()).isEqualTo("Updated Display Name");
+        assertThat(afterUpdate.getDataProductRepo()).isNotNull();
+        assertThat(afterUpdate.getDataProductRepo().getUuid()).isEqualTo(created.getDataProductRepo().getUuid());
+        assertThat(afterUpdate.getDataProductRepo().getName()).isEqualTo(created.getDataProductRepo().getName());
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithNullDataProductThenReturnBadRequest() {
+        // Given
+        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
+
+        // When
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
+                new HttpEntity<>(updateCommand),
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    public void whenInitializeDataProductWithExistingProductWithoutValidationStateThenReturnBadRequest() {
+        // Given - a data product created through the CRUD API, without a validation state
+        DataProductRes existing = new DataProductRes();
+        existing.setName("test-init-existing-no-state");
+        existing.setDomain("test-init-existing-no-state-domain");
+        existing.setFqn("test-init-existing-no-state.fqn");
+        ResponseEntity<DataProductRes> createResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(existing),
+                DataProductRes.class
+        );
+        assertThat(createResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(createResponse.getBody().getValidationState()).isNull();
+
+        DataProductRes toInit = new DataProductRes();
+        toInit.setName(existing.getName());
+        toInit.setDomain(existing.getDomain());
+        toInit.setFqn(existing.getFqn());
+        DataProductInitCommandRes initCommand = new DataProductInitCommandRes();
+        initCommand.setDataProduct(toInit);
+
+        // When
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/init"),
+                new HttpEntity<>(initCommand),
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(notificationClient);
+
+        cleanupDataProduct(createResponse.getBody().getUuid());
+    }
+
+    @Test
+    public void whenInitializeDataProductThenInitializationRequestedEventIsEmittedAfterCommit() {
+        // Given - the notification client reads the data product back when it is notified,
+        // as a consumer reacting to the event would do
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName("test-init-event-after-commit");
+        dataProduct.setDomain("test-init-event-after-commit-domain");
+        dataProduct.setFqn("test-init-event-after-commit.fqn");
+        DataProductInitCommandRes initCommand = new DataProductInitCommandRes();
+        initCommand.setDataProduct(dataProduct);
+
+        java.util.concurrent.atomic.AtomicReference<HttpStatus> statusSeenByConsumer = new java.util.concurrent.atomic.AtomicReference<>();
+        doAnswer(invocation -> {
+            EmittedEventDataProductInitializationRequestedRes event = invocation.getArgument(0);
+            // Runs on another connection: it sees the row only if the transaction already committed
+            ResponseEntity<String> readBack = rest.getForEntity(
+                    apiUrl(RoutesV2.DATA_PRODUCTS, "/" + event.getResourceIdentifier()),
+                    String.class
+            );
+            statusSeenByConsumer.set(HttpStatus.valueOf(readBack.getStatusCode().value()));
+            return null;
+        }).when(notificationClient).notifyEvent(any(EmittedEventDataProductInitializationRequestedRes.class));
+
+        // When
+        ResponseEntity<DataProductInitResultRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/init"),
+                new HttpEntity<>(initCommand),
+                DataProductInitResultRes.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(statusSeenByConsumer.get()).isEqualTo(HttpStatus.OK);
+
+        cleanupDataProduct(response.getBody().getDataProduct().getUuid());
+    }
+
     // ========== HELPER METHODS ==========
 
     private void cleanupDataProduct(String uuid) {
