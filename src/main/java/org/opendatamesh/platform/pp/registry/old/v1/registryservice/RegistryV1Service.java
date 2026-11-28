@@ -22,6 +22,7 @@ import org.opendatamesh.platform.pp.registry.exceptions.InternalException;
 import org.opendatamesh.platform.pp.registry.exceptions.NotFoundException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductSearchOptions;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionSearchOptions;
+import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionValidationStateRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.descriptorvariable.DescriptorVariableRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.descriptorvariable.DescriptorVariableSearchOptions;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.descriptorvariable.usecases.store.StoreDescriptorVariableCommandRes;
@@ -31,13 +32,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,7 +67,7 @@ class RegistryV1Service {
     @Value("${odm.product-plane.registry-service.v1.descriptor.parser.version:1}")
     private String descriptorParserVersion;
 
-    private static final int MAX_DATA_PRODUCTS_FOR_FQN_ID_LOOKUP = 1000;
+    private static final int LEGACY_ID_LOOKUP_PAGE_SIZE = 1000;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Logger log = LoggerFactory.getLogger(this.getClass());
 
@@ -89,14 +93,29 @@ class RegistryV1Service {
             return dataProductsService.findOne(uuid);
         } catch (NotFoundException e) {
             // uuid may be the fqn-derived id (legacy)
-            return dataProductsService.findAllFiltered(
-                            Pageable.ofSize(MAX_DATA_PRODUCTS_FOR_FQN_ID_LOOKUP),
-                            new DataProductSearchOptions())
-                    .stream()
-                    .filter(dp -> uuid.equalsIgnoreCase(identifierStrategy.getId(dp.getFqn())))
-                    .findFirst()
+            return findDataProductByLegacyId(uuid)
                     .orElseThrow(() -> new NotFoundException("Data Product not found."));
         }
+    }
+
+    /*
+     * The legacy id is a hash of the fqn computed by the IdentifierStrategy, so it cannot be queried directly:
+     * scans all the data products page by page, with a stable sort so that no data product is skipped.
+     */
+    private Optional<DataProduct> findDataProductByLegacyId(String legacyId) {
+        Pageable pageable = PageRequest.of(0, LEGACY_ID_LOOKUP_PAGE_SIZE, Sort.by(Sort.Direction.ASC, "uuid"));
+        Page<DataProduct> page;
+        do {
+            page = dataProductsService.findAllFiltered(pageable, new DataProductSearchOptions());
+            Optional<DataProduct> match = page.stream()
+                    .filter(dp -> dp.getFqn() != null && legacyId.equalsIgnoreCase(identifierStrategy.getId(dp.getFqn())))
+                    .findFirst();
+            if (match.isPresent()) {
+                return match;
+            }
+            pageable = page.nextPageable();
+        } while (page.hasNext());
+        return Optional.empty();
     }
 
     private RegistryV1DataProductResource toRegistryV1DataProductResource(DataProduct dataProduct) {
@@ -254,6 +273,8 @@ class RegistryV1Service {
     private DataProductVersion findDataProductVersion(String id, String version) {
         DataProductVersionSearchOptions dataProductVersionSearchOptions = new DataProductVersionSearchOptions();
         dataProductVersionSearchOptions.setVersionNumber(version);
+        // Registry V1 only served published versions: pending or rejected versions are not visible to V1 clients
+        dataProductVersionSearchOptions.setValidationState(DataProductVersionValidationStateRes.APPROVED);
 
         return dpvQueryService.findAllShort(Pageable.unpaged(), dataProductVersionSearchOptions)
                 .stream()

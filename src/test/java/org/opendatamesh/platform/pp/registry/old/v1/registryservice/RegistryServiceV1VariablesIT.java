@@ -71,7 +71,7 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
@@ -202,7 +202,7 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
@@ -316,7 +316,7 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");

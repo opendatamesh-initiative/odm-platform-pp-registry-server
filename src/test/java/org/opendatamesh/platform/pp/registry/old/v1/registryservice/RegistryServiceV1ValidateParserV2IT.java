@@ -138,7 +138,7 @@ class RegistryServiceV1ValidateParserV2IT extends RegistryApplicationIT {
         dataProductVersion.setVersionNumber(version);
         dataProductVersion.setName("test-version-" + version);
         dataProductVersion.setDescription("Test");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
         dataProductVersion.setContent(content);
