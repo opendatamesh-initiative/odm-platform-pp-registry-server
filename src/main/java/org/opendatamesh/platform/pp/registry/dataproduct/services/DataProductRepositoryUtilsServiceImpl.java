@@ -24,6 +24,7 @@ import org.springframework.util.StringUtils;
 import java.io.File;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 public class DataProductRepositoryUtilsServiceImpl implements DataProductRepositoryUtilsService {
@@ -108,23 +109,31 @@ public class DataProductRepositoryUtilsServiceImpl implements DataProductReposit
                 .orElseThrow(() -> new BadRequestException(
                         "No remote repository was found for data product with id " + dataProductUuid));
 
-        RepositoryPointer repositoryPointer = buildRepositoryPointer(new GitReference(null, branchName, null));
+        // A specific commit may not be the tip of any branch: clone it with full history so it resolves.
+        // Otherwise a (shallow) clone of the target branch is enough to resolve its HEAD.
+        RepositoryPointer repositoryPointer = StringUtils.hasText(tagRes.getCommitHash())
+                ? buildRepositoryPointer(new GitReference(null, null, tagRes.getCommitHash()))
+                : buildRepositoryPointer(new GitReference(null, branchName, null));
 
+        AtomicReference<String> taggedCommit = new AtomicReference<>();
         try {
             provider.gitOperation().readRepository(gitRepo, repositoryPointer, repository -> {
-                String targetSha = retrieveTagTargetCommit(tagRes, repository, provider, remote);
+                String targetSha = retrieveTagTargetCommit(tagRes, repository, provider, branchName);
                 provider.gitOperation().addTag(
                         repository,
                         new Tag(tagRes.getName(), targetSha, tagRes.getAuthorName(), tagRes.getAuthorEmail(), tagRes.getMessage())
                 );
-                provider.gitOperation().push(repository, true);
+                GitPushSupport.pushTag(provider.gitOperation(), repository, tagRes.getName());
+                taggedCommit.set(targetSha);
             });
         } catch (GitOperationException e) {
             logger.warn("Failed to create tag for data product {}: {}", dataProductUuid, e.getMessage(), e);
             throw new BadRequestException("Failed to create tag: " + e.getMessage());
         }
-        logger.info("Tag {} added successfully for data product {} (repositoryKey={})",
-                tagRes.getName(), dataProductUuid, StringUtils.hasText(repositoryKey) ? repositoryKey : "root");
+        logger.info("Tag {} added successfully for data product {} (repositoryKey={}, commit={})",
+                tagRes.getName(), dataProductUuid, StringUtils.hasText(repositoryKey) ? repositoryKey : "root",
+                taggedCommit.get());
+        tagRes.setCommitHash(taggedCommit.get());
         return tagRes;
     }
 
@@ -148,16 +157,13 @@ public class DataProductRepositoryUtilsServiceImpl implements DataProductReposit
                         "No additional repository found with repository key: " + repositoryKey));
     }
 
-    private String retrieveTagTargetCommit(TagRes tagRes, File repository, GitProvider provider, ResolvedGitRemote remote) {
-        String targetSha;
+    private String retrieveTagTargetCommit(TagRes tagRes, File repository, GitProvider provider, String branchName) {
         if (StringUtils.hasText(tagRes.getCommitHash())) {
-            targetSha = tagRes.getCommitHash();
-        } else if (StringUtils.hasText(tagRes.getBranchName())) {
-            targetSha = provider.gitOperation().getHeadSha(repository, tagRes.getBranchName());
-        } else {
-            targetSha = provider.gitOperation().getHeadSha(repository, remote.defaultBranch());
+            // The repository is checked out (detached) at the requested commit: resolve its full SHA,
+            // which also accepts abbreviated hashes in the request.
+            return provider.gitOperation().getCheckedOutCommitSha(repository);
         }
-        return targetSha;
+        return provider.gitOperation().getHeadSha(repository, branchName);
     }
 
     private Repository buildRepoObject(ResolvedGitRemote remote) {

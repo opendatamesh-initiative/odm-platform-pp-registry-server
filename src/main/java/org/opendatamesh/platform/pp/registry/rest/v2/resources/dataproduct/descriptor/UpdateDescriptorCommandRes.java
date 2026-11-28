@@ -6,16 +6,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(name = "UpdateDescriptorCommandRes", description = "Query parameters for updating a data product descriptor in Git (body is the descriptor JSON)")
 public class UpdateDescriptorCommandRes {
 
-    @Parameter(description = "The Git branch where the descriptor should be updated")
+    @Parameter(description = "The Git branch where the descriptor should be updated", required = true)
     @Schema(description = "The Git branch where the descriptor should be updated", required = true)
     private String branch;
 
-    @Parameter(description = "The commit message for the update")
+    @Parameter(description = "The commit message for the update", required = true)
     @Schema(description = "The commit message for the update", required = true)
     private String commitMessage;
 
-    @Parameter(description = "Base commit SHA to ensure consistency")
-    @Schema(description = "Base commit SHA to ensure consistency", required = true)
+    @Parameter(description = "Base commit SHA (current head of the branch) used for optimistic concurrency control", required = true)
+    @Schema(description = "Base commit SHA (current head of the branch) used for optimistic concurrency control", required = true)
     private String baseCommit;
 
     @Parameter(description = "Optional author name (username) for the commit")

@@ -331,4 +331,122 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPortTest {
         assertThat(result.path("info").path("id").asText()).isEqualTo(uuidV5FromFqn(DATA_PRODUCT_FQN));
         assertThat(result.path("interfaceComponents").path("outputPorts").size()).isZero();
     }
+
+    @Test
+    void whenEnrichDescriptorThenEmptyObjectsArraysAndStringsArePreserved() throws IOException {
+        // Given - empty values that a NON_EMPTY serialization would drop
+        JsonNode descriptor = objectMapper.readTree("""
+                {
+                  "dataProductDescriptor": "1.0.0",
+                  "info": {
+                    "fullyQualifiedName": "urn:dpds:testDomain:dataproducts:testDataProduct:1",
+                    "domain": "testDomain",
+                    "name": "testDataProduct",
+                    "description": "",
+                    "version": "1.0.0",
+                    "owner": { "id": "owner@example.com" },
+                    "x-custom": {}
+                  },
+                  "interfaceComponents": {
+                    "outputPorts": [
+                      {
+                        "name": "orders",
+                        "version": "1.0.0",
+                        "tags": [],
+                        "promises": {
+                          "platform": "test",
+                          "api": {
+                            "name": "orders-api",
+                            "version": "1.0.0",
+                            "specification": "openapi",
+                            "definition": {
+                              "openapi": "3.0.0",
+                              "info": { "title": "orders", "version": "1.0.0" },
+                              "paths": {}
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "inputPorts": []
+                  }
+                }
+                """);
+
+        // When
+        JsonNode result = outboundPort.enrichDescriptorContentIfNeeded(DPDS_SPEC, DPDS_SPEC_VERSION_1, descriptor);
+
+        // Then - empty values survive
+        assertThat(result.path("info").path("description").isTextual()).isTrue();
+        assertThat(result.path("info").path("description").asText()).isEmpty();
+        assertThat(result.path("info").path("x-custom").isObject()).isTrue();
+        assertThat(result.path("info").path("x-custom").isEmpty()).isTrue();
+        assertThat(result.path("interfaceComponents").path("inputPorts").isArray()).isTrue();
+        JsonNode port = result.path("interfaceComponents").path("outputPorts").get(0);
+        assertThat(port.path("tags").isArray()).isTrue();
+        assertThat(port.path("tags").isEmpty()).isTrue();
+        JsonNode api = port.path("promises").path("api");
+        assertThat(api.path("definition").path("paths").isObject()).isTrue();
+        assertThat(api.path("definition").path("paths").isEmpty()).isTrue();
+
+        // And - generated fields are still added
+        assertThat(result.path("info").path("entityType").asText()).isEqualTo("dataproduct");
+        assertThat(result.path("info").path("id").asText()).isEqualTo(uuidV5FromFqn(DATA_PRODUCT_FQN));
+        String expectedPortFqn = DATA_PRODUCT_FQN + ":outputports:orders";
+        assertThat(port.path("entityType").asText()).isEqualTo("outputport");
+        assertThat(port.path("fullyQualifiedName").asText()).isEqualTo(expectedPortFqn);
+        assertThat(port.path("id").asText()).isEqualTo(uuidV5FromFqn(expectedPortFqn));
+        assertThat(api.path("entityType").asText()).isEqualTo("api");
+        assertThat(api.path("fullyQualifiedName").asText()).isEqualTo("urn:dpds:testDomain:apis:orders-api:1.0.0");
+
+        // And - the input descriptor is not modified
+        assertThat(descriptor.path("info").path("entityType").isMissingNode()).isTrue();
+    }
+
+    @Test
+    void whenEnrichDescriptorWithLifecycleInfoThenTemplatesGetEntityTypeFqnAndId() throws IOException {
+        // Given
+        JsonNode descriptor = objectMapper.readTree("""
+                {
+                  "dataProductDescriptor": "1.0.0",
+                  "info": {
+                    "fullyQualifiedName": "urn:dpds:testDomain:dataproducts:testDataProduct:1",
+                    "domain": "testDomain",
+                    "name": "testDataProduct",
+                    "version": "1.0.0",
+                    "owner": { "id": "owner@example.com" }
+                  },
+                  "interfaceComponents": { "outputPorts": [] },
+                  "internalComponents": {
+                    "lifecycleInfo": {
+                      "dev": [
+                        {
+                          "service": { "href": "azure-devops" },
+                          "template": {
+                            "name": "deploy-pipeline",
+                            "version": "1.0.0",
+                            "specification": "spec",
+                            "definition": { "organization": "org" }
+                          },
+                          "configurations": {}
+                        }
+                      ]
+                    }
+                  }
+                }
+                """);
+
+        // When
+        JsonNode result = outboundPort.enrichDescriptorContentIfNeeded(DPDS_SPEC, DPDS_SPEC_VERSION_1, descriptor);
+
+        // Then
+        JsonNode task = result.path("internalComponents").path("lifecycleInfo").path("dev").get(0);
+        JsonNode template = task.path("template");
+        String expectedTemplateFqn = "urn:dpds:testDomain:templates:deploy-pipeline:1.0.0";
+        assertThat(template.path("entityType").asText()).isEqualTo("template");
+        assertThat(template.path("fullyQualifiedName").asText()).isEqualTo(expectedTemplateFqn);
+        assertThat(template.path("id").asText()).isEqualTo(uuidV5FromFqn(expectedTemplateFqn));
+        assertThat(task.path("configurations").isObject()).isTrue();
+        assertThat(task.path("configurations").isEmpty()).isTrue();
+    }
 }

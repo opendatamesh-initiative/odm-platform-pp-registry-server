@@ -194,6 +194,9 @@ public class DataProductVersionUseCaseControllerIT extends RegistryApplicationIT
         );
         assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         DataProductVersionRes firstPublishedVersion = firstResponse.getBody().getDataProductVersion();
+
+        // Approve the first version: only an APPROVED version is a previous version
+        approveVersion(firstPublishedVersion);
         
         // Reset mock to capture only the second event
         reset(notificationClient);
@@ -248,6 +251,118 @@ public class DataProductVersionUseCaseControllerIT extends RegistryApplicationIT
 
         // Cleanup
         cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    @Test
+    public void whenPublishSecondDataProductVersionAndFirstIsNotApprovedThenNoPreviousVersionIsIncludedInEvent() {
+        // Given - a data product with a PENDING first version
+        DataProductRes createdDataProduct = createApprovedDataProduct("test-publish-domain", "test-publish-previous-not-approved");
+        DataProductVersionRes firstVersion = newPublishVersion(createdDataProduct, "v1.0.0");
+        ResponseEntity<DataProductVersionPublishResultRes> firstResponse = publish(firstVersion);
+        assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        reset(notificationClient);
+
+        DataProductVersionRes secondVersion = newPublishVersion(createdDataProduct, "v2.0.0");
+        secondVersion.setContent(createMinimalDescriptorWithFqnAndVersion(createdDataProduct.getFqn(), "2.0.0"));
+
+        // When
+        ResponseEntity<DataProductVersionPublishResultRes> secondResponse = publish(secondVersion);
+
+        // Then
+        assertThat(secondResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        ArgumentCaptor<Object> eventCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(notificationClient).notifyEvent(eventCaptor.capture());
+        EmittedEventDataProductVersionPublicationRequestedRes event = (EmittedEventDataProductVersionPublicationRequestedRes) eventCaptor.getValue();
+        assertThat(event.getEventContent().getPreviousDataProductVersion()).isNull();
+
+        // Cleanup
+        cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    @Test
+    public void whenRepublishRejectedVersionWithItsOldUuidThenANewVersionIsCreated() {
+        // Given - a published and then rejected version
+        DataProductRes createdDataProduct = createApprovedDataProduct("test-publish-domain", "test-republish-rejected-product");
+        ResponseEntity<DataProductVersionPublishResultRes> firstResponse = publish(newPublishVersion(createdDataProduct, "v1.0.0"));
+        assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        DataProductVersionRes rejectedVersion = firstResponse.getBody().getDataProductVersion();
+
+        DataProductVersionRejectCommandRes rejectCommand = new DataProductVersionRejectCommandRes();
+        rejectCommand.setDataProductVersion(rejectedVersion);
+        ResponseEntity<DataProductVersionRejectResultRes> rejectResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/reject"),
+                new HttpEntity<>(rejectCommand),
+                DataProductVersionRejectResultRes.class
+        );
+        assertThat(rejectResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // The client re-sends the same version, including the uuid of the rejected (and now deleted) row
+        DataProductVersionRes republishedVersion = newPublishVersion(createdDataProduct, "v1.0.0");
+        republishedVersion.setUuid(rejectedVersion.getUuid());
+
+        // When
+        ResponseEntity<DataProductVersionPublishResultRes> response = publish(republishedVersion);
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        DataProductVersionRes createdVersion = response.getBody().getDataProductVersion();
+        assertThat(createdVersion.getUuid()).isNotNull().isNotEqualTo(rejectedVersion.getUuid());
+        assertThat(createdVersion.getValidationState()).isEqualTo(DataProductVersionValidationStateRes.PENDING);
+
+        ResponseEntity<DataProductVersionRes> oldVersionResponse = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/" + rejectedVersion.getUuid()),
+                DataProductVersionRes.class
+        );
+        assertThat(oldVersionResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+        // Cleanup
+        cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    @Test
+    public void whenPublishVersionWithTheUuidOfAnExistingVersionThenTheExistingVersionIsNotOverwritten() {
+        // Given - an existing version
+        DataProductRes createdDataProduct = createApprovedDataProduct("test-publish-domain", "test-publish-existing-uuid-product");
+        ResponseEntity<DataProductVersionPublishResultRes> firstResponse = publish(newPublishVersion(createdDataProduct, "v1.0.0"));
+        assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        DataProductVersionRes existingVersion = firstResponse.getBody().getDataProductVersion();
+
+        DataProductVersionRes secondVersion = newPublishVersion(createdDataProduct, "v2.0.0");
+        secondVersion.setContent(createMinimalDescriptorWithFqnAndVersion(createdDataProduct.getFqn(), "2.0.0"));
+        secondVersion.setUuid(existingVersion.getUuid());
+
+        // When
+        ResponseEntity<DataProductVersionPublishResultRes> response = publish(secondVersion);
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody().getDataProductVersion().getUuid()).isNotEqualTo(existingVersion.getUuid());
+        ResponseEntity<DataProductVersionRes> existingVersionResponse = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/" + existingVersion.getUuid()),
+                DataProductVersionRes.class
+        );
+        assertThat(existingVersionResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(existingVersionResponse.getBody().getTag()).isEqualTo("v1.0.0");
+        assertThat(existingVersionResponse.getBody().getVersionNumber()).isEqualTo("1.0.0");
+
+        // Cleanup
+        cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithNullDataProductVersionThenReturnBadRequest() {
+        // Given
+        DataProductVersionDocumentationFieldsUpdateCommandRes command = new DataProductVersionDocumentationFieldsUpdateCommandRes();
+
+        // When
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/update-documentation-fields"),
+                new HttpEntity<>(command),
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -2142,6 +2257,44 @@ public class DataProductVersionUseCaseControllerIT extends RegistryApplicationIT
         version.setUpdatedBy("updatedUser");
         version.setContent(createMinimalDescriptorWithFqn(dataProduct.getFqn()));
         return version;
+    }
+
+    private DataProductRes createApprovedDataProduct(String domain, String name) {
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName(name);
+        dataProduct.setDomain(domain);
+        dataProduct.setFqn(domain + ":" + name);
+        dataProduct.setDisplayName(name + " Display Name");
+        dataProduct.setDescription("Test Description for " + name);
+        dataProduct.setValidationState(DataProductValidationStateRes.APPROVED);
+        ResponseEntity<DataProductRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProduct),
+                DataProductRes.class
+        );
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        return response.getBody();
+    }
+
+    private ResponseEntity<DataProductVersionPublishResultRes> publish(DataProductVersionRes dataProductVersion) {
+        DataProductVersionPublishCommandRes publishCommand = new DataProductVersionPublishCommandRes();
+        publishCommand.setDataProductVersion(dataProductVersion);
+        return rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/publish"),
+                new HttpEntity<>(publishCommand),
+                DataProductVersionPublishResultRes.class
+        );
+    }
+
+    private void approveVersion(DataProductVersionRes dataProductVersion) {
+        DataProductVersionApproveCommandRes approveCommand = new DataProductVersionApproveCommandRes();
+        approveCommand.setDataProductVersion(dataProductVersion);
+        ResponseEntity<DataProductVersionApproveResultRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/approve"),
+                new HttpEntity<>(approveCommand),
+                DataProductVersionApproveResultRes.class
+        );
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     private DataProductVersionAdditionalTagRes additionalTagRes(String repositoryKey, String tag) {

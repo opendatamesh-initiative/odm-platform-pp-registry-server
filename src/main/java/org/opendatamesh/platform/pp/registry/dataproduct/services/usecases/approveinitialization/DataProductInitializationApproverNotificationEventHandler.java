@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.approveinitialization;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductRes;
@@ -18,7 +19,8 @@ public class DataProductInitializationApproverNotificationEventHandler implement
     @Autowired
     private DataProductInitializationApproverService dataProductInitializationApproverService;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Override
     public boolean supportsEventType(EventTypeRes eventType) {

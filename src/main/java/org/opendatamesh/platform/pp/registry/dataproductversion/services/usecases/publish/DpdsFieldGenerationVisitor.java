@@ -128,6 +128,16 @@ class DpdsFieldGenerationVisitor implements DataProductVersionVisitor, InfoVisit
                 }
             }
         }
+        if (internalComponents.getLifecycleInfo() != null) {
+            for (List<LifecycleTaskInfo> tasks : internalComponents.getLifecycleInfo().values()) {
+                if (tasks == null) continue;
+                for (LifecycleTaskInfo task : tasks) {
+                    if (task != null) {
+                        task.accept(this);
+                    }
+                }
+            }
+        }
     }
 
     @Override

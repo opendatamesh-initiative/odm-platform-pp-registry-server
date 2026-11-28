@@ -38,7 +38,7 @@ class DataProductDeleter implements UseCase {
             // Delete the data product - database cascade will automatically delete all associated versions
             persistencePort.delete(dataProduct);
 
-            notificationsPort.emitDataProductDeleted(dataProduct);
+            transactionalPort.doAfterCommit(() -> notificationsPort.emitDataProductDeleted(dataProduct));
             presenter.presentDataProductDeleted(dataProduct);
         });
     }

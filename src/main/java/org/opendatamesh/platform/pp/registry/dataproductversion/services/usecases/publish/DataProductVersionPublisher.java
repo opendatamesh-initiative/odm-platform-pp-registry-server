@@ -70,11 +70,11 @@ class DataProductVersionPublisher implements UseCase {
             handleExistentDataProductVersion(dataProductVersion);
 
             dataProductVersion.setValidationState(DataProductVersionValidationState.PENDING);
-            dataProductVersion = dataProductVersionPersistencePort.save(dataProductVersion);
+            DataProductVersion publishedDataProductVersion = dataProductVersionPersistencePort.save(dataProductVersion);
 
-            DataProductVersion previousDataProductVersion = findPreviousDataProductVersion(dataProductVersion);
-            notificationsPort.emitDataProductVersionPublicationRequested(dataProductVersion, previousDataProductVersion);
-            presenter.presentDataProductVersionPublished(dataProductVersion);
+            DataProductVersion previousDataProductVersion = findPreviousDataProductVersion(publishedDataProductVersion);
+            transactionalPort.doAfterCommit(() -> notificationsPort.emitDataProductVersionPublicationRequested(publishedDataProductVersion, previousDataProductVersion));
+            presenter.presentDataProductVersionPublished(publishedDataProductVersion);
         });
     }
 
@@ -165,20 +165,25 @@ class DataProductVersionPublisher implements UseCase {
         Optional<DataProductVersionShort> existentDataProductVersion = dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
 
         if (existentDataProductVersion.isPresent()) {
-            switch (existentDataProductVersion.get().getValidationState()) {
+            DataProductVersionValidationState existentValidationState = existentDataProductVersion.get().getValidationState();
+            if (existentValidationState == null) {
+                // e.g. a data product version created through the CRUD API without a validation state
+                throw new BadRequestException("Impossible to publish a data product version already existent and without a validation state.");
+            }
+            switch (existentValidationState) {
                 case PENDING ->
                         throw new BadRequestException("Impossible to publish a data product version already existent and in PENDING validation state.");
                 case APPROVED ->
                         throw new BadRequestException("Impossible to publish a data product version already existent and APPROVED.");
                 case REJECTED -> dataProductVersionPersistencePort.delete(existentDataProductVersion.get().getUuid());
                 default ->
-                        throw new IllegalStateException(String.format("DataProductVersionPublisher use case, unexpected data product version validation state: %s", dataProductVersion.getValidationState()));
+                        throw new IllegalStateException(String.format("DataProductVersionPublisher use case, unexpected data product version validation state: %s", existentValidationState));
             }
         }
     }
 
     private DataProductVersion findPreviousDataProductVersion(DataProductVersion dataProductVersion) {
-        Optional<DataProductVersionShort> previousVersionShort = dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(
+        Optional<DataProductVersionShort> previousVersionShort = dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(
                 dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
         
         if (previousVersionShort.isPresent()) {

@@ -4,31 +4,36 @@ import java.util.Collections;
 import java.util.List;
 
 
-import org.opendatamesh.dpds.parser.IdentifierStrategyFactory;
+import org.opendatamesh.dpds.parser.IdentifierStrategy;
 import org.opendatamesh.platform.pp.registry.client.notification.NotificationClient;
-import org.opendatamesh.platform.pp.registry.exceptions.client.ClientException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.event.EventTypeRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.notification.NotificationDispatchRes;
 import org.opendatamesh.platform.pp.registry.utils.usecases.NotificationEventHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 class NotificationEventHandlerDpInitializationRequested implements NotificationEventHandler {
     private static final EventTypeRes SUPPORTED_EVENT = EventTypeRes.DATA_PRODUCT_INITIALIZATION_REQUESTED;
     private final ObjectMapper objectMapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    // Same inclusion as the /validate/report path (DPDS 1.x ObjectMapperFactory): null fields are omitted from the policy input
+    private final ObjectMapper stateObjectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .setSerializationInclusion(JsonInclude.Include.NON_NULL);
     private final Logger log = LoggerFactory.getLogger(this.getClass());
 
     private final NotificationClient notificationClient;
     private final PolicyClientV1 policyClient;
+    private final IdentifierStrategy identifierStrategy;
 
-    @Autowired
-    public NotificationEventHandlerDpInitializationRequested(NotificationClient notificationClient, PolicyClientV1 policyClient) {
+    public NotificationEventHandlerDpInitializationRequested(NotificationClient notificationClient, PolicyClientV1 policyClient,
+                                                             IdentifierStrategy identifierStrategy) {
         this.notificationClient = notificationClient;
         this.policyClient = policyClient;
+        this.identifierStrategy = identifierStrategy;
     }
 
     @Override
@@ -40,18 +45,26 @@ class NotificationEventHandlerDpInitializationRequested implements NotificationE
     public void handleEvent(NotificationDispatchRes.NotificationDispatchEventRes event) {
         EventReceivedDataProductInitializationRequested dataProductInitEvent = objectMapper.convertValue(event, EventReceivedDataProductInitializationRequested.class);
 
+        PolicyResValidationResponse validationResponse;
         try {
             String dataProductId = extractDataProductId(dataProductInitEvent);
             PolicyResPolicyEvaluationRequest evaluationRequest = buildPolicyEvaluationRequestResource(dataProductInitEvent, dataProductId);
-            PolicyResValidationResponse validationResponse = policyClient.validateInput(evaluationRequest, true);
-
-            Object responseEvent = validationResponseToEvent(validationResponse, dataProductInitEvent);
-            notificationClient.notifyEvent(responseEvent);
-        } catch (ClientException e) {
-            log.warn("Policy client failed for data product initialization, notifying as rejected: {}", e.getMessage(), e);
+            validationResponse = policyClient.validateInput(evaluationRequest, true);
+            if (validationResponse == null) {
+                throw new IllegalStateException("Empty response from Policy Service");
+            }
+        } catch (RuntimeException e) {
+            // Any evaluation failure (policy client, request mapping) rejects the data product instead of leaving it pending
+            log.warn("Policy evaluation failed for data product initialization (resource {}), notifying as rejected: {}",
+                    event.getResourceIdentifier(), e.getMessage(), e);
             EventEmittedDataProductInitializationRejected rejectEvent = buildRejectEvent(dataProductInitEvent);
             notificationClient.notifyEvent(objectMapper.valueToTree(rejectEvent));
+            return;
         }
+
+        // Outside the evaluation try: a failure while emitting the outcome must fail the notification, not reject the product
+        Object responseEvent = validationResponseToEvent(validationResponse, dataProductInitEvent);
+        notificationClient.notifyEvent(responseEvent);
     }
 
     private Object validationResponseToEvent(PolicyResValidationResponse validationResponse, EventReceivedDataProductInitializationRequested originalEvent) {
@@ -119,18 +132,20 @@ class NotificationEventHandlerDpInitializationRequested implements NotificationE
         evaluationRequest.setDataProductId(dataProductId);
 
         RegistryV1DataProductEventState eventState = buildAfterStateDataProductVersion(event.getEventContent().getDataProduct());
-        evaluationRequest.setAfterState(objectMapper.valueToTree(eventState));
+        evaluationRequest.setAfterState(stateObjectMapper.valueToTree(eventState));
         evaluationRequest.setCurrentState(null);
         return evaluationRequest;
     }
 
     /**
      * Builds afterState in policy client event format: { "dataProductVersion": { "info": { "fullyQualifiedName", "description", "domain", "contactPoints": [] }, "tags": [] } }
+     * (description omitted when missing)
      */
     private RegistryV1DataProductEventState buildAfterStateDataProductVersion(EventReceivedDataProductInitializationRequested.DataProductRes dataProductV2) {
         RegistryV1DataProductVersionInfo info = new RegistryV1DataProductVersionInfo();
         info.setFullyQualifiedName(dataProductV2.getFqn() != null ? dataProductV2.getFqn() : "");
-        info.setDescription(dataProductV2.getDescription() != null ? dataProductV2.getDescription() : "");
+        // A missing description is omitted (not ""), as in the /validate/report path
+        info.setDescription(dataProductV2.getDescription());
         info.setDomain(dataProductV2.getDomain() != null ? dataProductV2.getDomain() : "");
         info.setContactPoints(Collections.emptyList());
 
@@ -145,7 +160,7 @@ class NotificationEventHandlerDpInitializationRequested implements NotificationE
 
     private String extractDataProductId(EventReceivedDataProductInitializationRequested dataProductInitEvent) {
         //P.A.!! Policy result are expected to reference Data Product using OLD identifier (generated from fqn)
-        return IdentifierStrategyFactory.getDefault().getId(dataProductInitEvent.getEventContent().getDataProduct().getFqn());
+        return identifierStrategy.getId(dataProductInitEvent.getEventContent().getDataProduct().getFqn());
     }
 
     /**

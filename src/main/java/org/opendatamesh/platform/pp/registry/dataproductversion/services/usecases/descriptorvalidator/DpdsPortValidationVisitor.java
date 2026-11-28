@@ -23,7 +23,7 @@ class DpdsPortValidationVisitor implements PortVisitor, PromisesVisitor {
      * Called from DpdsInterfaceComponentsValidationVisitor.visit(Port) because Port does not accept PortVisitor.
      */
     void validatePort(Port port) {
-        if (port == null) return;
+        if (port == null || DpdsValidationHelpers.isReferenceObject(port)) return;
 
         String fieldPath = state.currentPortFieldPath != null ? state.currentPortFieldPath : "interfaceComponents.port";
 
@@ -132,7 +132,7 @@ class DpdsPortValidationVisitor implements PortVisitor, PromisesVisitor {
 
     @Override
     public void visit(StandardDefinition standardDefinition) {
-        if (standardDefinition == null) return;
+        if (standardDefinition == null || DpdsValidationHelpers.isReferenceObject(standardDefinition)) return;
 
         String fieldPath = state.currentStandardDefinitionPath != null ? state.currentStandardDefinitionPath
                 : (state.currentPortFieldPath != null ? state.currentPortFieldPath + ".api" : "standardDefinition");

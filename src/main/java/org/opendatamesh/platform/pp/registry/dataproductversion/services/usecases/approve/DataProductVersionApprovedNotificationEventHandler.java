@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.approve;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.opendatamesh.platform.pp.registry.dataproductversion.entities.DataProductVersion;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
@@ -16,7 +17,8 @@ public class DataProductVersionApprovedNotificationEventHandler implements Notif
     @Autowired
     private DataProductVersionApproverFactory dataProductVersionApproverFactory;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Override
     public boolean supportsEventType(EventTypeRes eventType) {

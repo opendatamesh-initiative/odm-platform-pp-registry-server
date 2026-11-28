@@ -7,6 +7,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductAdditionalRepo;
+import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRepo;
+import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRepoProviderType;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.exceptions.NotFoundException;
 import org.opendatamesh.platform.pp.registry.utils.usecases.TransactionalOutboundPort;
@@ -263,6 +265,72 @@ class DataProductDocumentationFieldsUpdaterTest {
                 .containsExactly("data-repo");
     }
 
+    @Test
+    void whenDataProductRepoOmittedThenExistingRepoIsLeftUnchanged() {
+        DataProduct existingDataProduct = existingDataProduct();
+        DataProductRepo existingRepo = dataProductRepo("existing-repo-uuid", "existing-repo");
+        existingRepo.setDataProduct(existingDataProduct);
+        existingDataProduct.setDataProductRepo(existingRepo);
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), "Updated Display", null, null, null);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        DataProduct saved = capturedSavedDataProduct();
+        assertThat(saved.getDataProductRepo()).isSameAs(existingRepo);
+        assertThat(saved.getDataProductRepo().getName()).isEqualTo("existing-repo");
+    }
+
+    @Test
+    void whenDataProductRepoProvidedAndRepoExistsThenFieldsAreCopiedOntoExistingRepo() {
+        DataProduct existingDataProduct = existingDataProduct();
+        DataProductRepo existingRepo = dataProductRepo("existing-repo-uuid", "existing-repo");
+        existingRepo.setDataProduct(existingDataProduct);
+        existingDataProduct.setDataProductRepo(existingRepo);
+
+        // Same uuid as returned by a GET: must not be attached as a detached entity
+        DataProductRepo incoming = dataProductRepo("existing-repo-uuid", "renamed-repo");
+        incoming.setDefaultBranch("develop");
+        incoming.setProviderType(DataProductRepoProviderType.GITLAB);
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, incoming, null);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        DataProduct saved = capturedSavedDataProduct();
+        assertThat(saved.getDataProductRepo()).isSameAs(existingRepo);
+        assertThat(saved.getDataProductRepo().getUuid()).isEqualTo("existing-repo-uuid");
+        assertThat(saved.getDataProductRepo().getName()).isEqualTo("renamed-repo");
+        assertThat(saved.getDataProductRepo().getDefaultBranch()).isEqualTo("develop");
+        assertThat(saved.getDataProductRepo().getProviderType()).isEqualTo(DataProductRepoProviderType.GITLAB);
+        assertThat(saved.getDataProductRepo().getDataProduct()).isSameAs(existingDataProduct);
+    }
+
+    @Test
+    void whenDataProductRepoProvidedAndNoRepoExistsThenNewRepoIsAttached() {
+        DataProduct existingDataProduct = existingDataProduct();
+
+        DataProductRepo incoming = dataProductRepo("client-provided-uuid", "new-repo");
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, incoming, null);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        DataProduct saved = capturedSavedDataProduct();
+        assertThat(saved.getDataProductRepo()).isSameAs(incoming);
+        assertThat(saved.getDataProductRepo().getUuid()).isNull();
+        assertThat(saved.getDataProductRepo().getDataProduct()).isSameAs(existingDataProduct);
+    }
+
     private DataProductDocumentationFieldsUpdater newUpdater(DataProductDocumentationFieldsUpdateCommand command) {
         return new DataProductDocumentationFieldsUpdater(command, presenter, persistencePort, transactionalPort);
     }
@@ -292,6 +360,15 @@ class DataProductDocumentationFieldsUpdaterTest {
         existingDataProduct.setDisplayName("Original Display");
         existingDataProduct.setDescription("Original Description");
         return existingDataProduct;
+    }
+
+    private DataProductRepo dataProductRepo(String uuid, String name) {
+        DataProductRepo dataProductRepo = new DataProductRepo();
+        dataProductRepo.setUuid(uuid);
+        dataProductRepo.setName(name);
+        dataProductRepo.setDefaultBranch("main");
+        dataProductRepo.setProviderType(DataProductRepoProviderType.GITHUB);
+        return dataProductRepo;
     }
 
     private DataProductAdditionalRepo additionalRepo(String repositoryKey) {

@@ -100,6 +100,9 @@ public class DataProductVersionsUseCasesService {
 
     public DataProductVersionDocumentationFieldsUpdateResultRes updateDocumentationFieldsDataProductVersion(DataProductVersionDocumentationFieldsUpdateCommandRes updateDocumentationFieldsCommandRes) {
         DataProductVersionDocumentationFieldsRes documentationFieldsRes = updateDocumentationFieldsCommandRes.getDataProductVersion();
+        if (documentationFieldsRes == null) {
+            throw new BadRequestException("Data product version cannot be null");
+        }
 
         DataProductVersionDocumentationFieldsUpdateCommand updateDocumentationFieldsCommand =
                 new DataProductVersionDocumentationFieldsUpdateCommand(

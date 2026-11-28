@@ -16,6 +16,7 @@ import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.rejec
 import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updatefields.DataProductDocumentationFieldsUpdateCommand;
 import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updatefields.DataProductDocumentationFieldsUpdaterFactory;
 import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updatefields.DataProductFieldsUpdatePresenter;
+import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductAdditionalRepoMapper;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductMapper;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductRepoMapper;
@@ -113,6 +114,9 @@ public class DataProductsUseCasesService {
 
     public DataProductDocumentationFieldsUpdateResultRes updateDocumentationFieldsDataProduct(DataProductDocumentationFieldsUpdateCommandRes commandRes) {
         DataProductDocumentationFieldsRes documentationFieldsRes = commandRes.getDataProduct();
+        if (documentationFieldsRes == null) {
+            throw new BadRequestException("Data product cannot be null");
+        }
 
         DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
                 documentationFieldsRes.getUuid(),

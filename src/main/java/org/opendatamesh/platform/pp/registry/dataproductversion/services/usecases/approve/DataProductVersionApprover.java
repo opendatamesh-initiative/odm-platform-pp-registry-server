@@ -46,10 +46,10 @@ class DataProductVersionApprover implements UseCase {
             }
 
             dataProductVersion.setValidationState(APPROVED);
-            dataProductVersion = persistencePort.save(dataProductVersion);
+            DataProductVersion approvedDataProductVersion = persistencePort.save(dataProductVersion);
 
-            notificationsPort.emitDataProductVersionPublished(dataProductVersion);
-            presenter.presentDataProductVersionApproved(dataProductVersion);
+            transactionalPort.doAfterCommit(() -> notificationsPort.emitDataProductVersionPublished(approvedDataProductVersion));
+            presenter.presentDataProductVersionApproved(approvedDataProductVersion);
         });
     }
 

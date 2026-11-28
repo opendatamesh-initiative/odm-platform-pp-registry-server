@@ -71,7 +71,7 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
@@ -146,6 +146,24 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         assertThat(foundVariable2.getVariableName()).isEqualTo("test-key-2");
         assertThat(foundVariable2.getVariableValue()).isEqualTo("test-value-2");
 
+        // And the JSON follows the V1 contract: {id, name, value}
+        ResponseEntity<JsonNode> rawResponse = rest.getForEntity(
+                apiUrlFromString("/api/v1/pp/registry/products/" + productId + "/versions/" + version + "/variables"),
+                JsonNode.class
+        );
+        assertThat(rawResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode rawVariable1 = null;
+        for (JsonNode node : rawResponse.getBody()) {
+            if (node.path("id").asLong() == variable1Id) {
+                rawVariable1 = node;
+            }
+        }
+        assertThat(rawVariable1).isNotNull();
+        assertThat(rawVariable1.path("name").asText()).isEqualTo("test-key-1");
+        assertThat(rawVariable1.path("value").asText()).isEqualTo("test-value-1");
+        assertThat(rawVariable1.has("variableName")).isFalse();
+        assertThat(rawVariable1.has("variableValue")).isFalse();
+
         // Cleanup
         rest.delete(apiUrl(RoutesV2.DESCRIPTOR_VARIABLES, "/" + variable1Id));
         rest.delete(apiUrl(RoutesV2.DESCRIPTOR_VARIABLES, "/" + variable2Id));
@@ -184,7 +202,7 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
@@ -216,19 +234,27 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         String activityResultValue = "http://localhost:8082";
 
         // When
-        ResponseEntity<RegistryV1VariableResource> response = rest.exchange(
+        ResponseEntity<JsonNode> response = rest.exchange(
                 apiUrlFromString("/api/v1/pp/registry/products/" + productId + "/versions/" + version + "/variables/" + varId + "?value=" + activityResultValue),
                 HttpMethod.PUT,
                 null,
-                RegistryV1VariableResource.class
+                JsonNode.class
         );
 
-        // Then
+        // Then the updated variable is returned in the V1 contract: {id, name, value}
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().getId()).isEqualTo(varId);
-        assertThat(response.getBody().getVariableName()).isEqualTo("apiUrl");
-        assertThat(response.getBody().getVariableValue()).isEqualTo(activityResultValue);
+        assertThat(response.getBody().path("id").asLong()).isEqualTo(varId);
+        assertThat(response.getBody().path("name").asText()).isEqualTo("apiUrl");
+        assertThat(response.getBody().path("value").asText()).isEqualTo(activityResultValue);
+        assertThat(response.getBody().has("variableName")).isFalse();
+        assertThat(response.getBody().has("variableValue")).isFalse();
+
+        // And the legacy field names are still accepted when reading the resource
+        RegistryV1VariableResource legacy = objectMapper.readValue(
+                "{\"id\":1,\"variableName\":\"apiUrl\",\"variableValue\":\"http://localhost\"}", RegistryV1VariableResource.class);
+        assertThat(legacy.getVariableName()).isEqualTo("apiUrl");
+        assertThat(legacy.getVariableValue()).isEqualTo("http://localhost");
 
         // Cleanup
         rest.delete(apiUrl(RoutesV2.DESCRIPTOR_VARIABLES, "/" + varId));
@@ -290,7 +316,7 @@ public class RegistryServiceV1VariablesIT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");

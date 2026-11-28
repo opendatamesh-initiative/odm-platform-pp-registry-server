@@ -283,7 +283,8 @@ class StoreDescriptorVariableTest {
         useCase.execute();
 
         // Then
-        verify(transactionalPort, times(2)).doInTransaction(any(Runnable.class));
+        // All the groups are stored in a single transaction
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
         verify(persistencePort).findDataProductVersionByUuid("dpv-uuid-123");
         verify(persistencePort).findDataProductVersionByUuid("dpv-uuid-456");
         verify(validationPort).validateVariablesCanBeAppliedToDescriptor(dataProductVersion1, List.of(variable1));
@@ -291,6 +292,51 @@ class StoreDescriptorVariableTest {
         verify(persistencePort, times(2)).createOrOverride(any(DescriptorVariable.class));
         verify(presenter).presentDescriptorVariableStored(savedVariable1);
         verify(presenter).presentDescriptorVariableStored(savedVariable2);
+    }
+
+    @Test
+    void whenValidationOfASecondGroupFailsThenEverythingRunsInTheSameTransaction() {
+        // Given
+        DescriptorVariable variable1 = new DescriptorVariable();
+        variable1.setDataProductVersionUuid("dpv-uuid-123");
+        variable1.setVariableKey("key1");
+        variable1.setVariableValue("value1");
+
+        DescriptorVariable variable2 = new DescriptorVariable();
+        variable2.setDataProductVersionUuid("dpv-uuid-456");
+        variable2.setVariableKey("key2");
+        variable2.setVariableValue("value2");
+
+        StoreDescriptorVariableCommand command = new StoreDescriptorVariableCommand(List.of(variable1, variable2));
+
+        DataProductVersion dataProductVersion1 = new DataProductVersion();
+        dataProductVersion1.setUuid("dpv-uuid-123");
+        DataProductVersion dataProductVersion2 = new DataProductVersion();
+        dataProductVersion2.setUuid("dpv-uuid-456");
+
+        when(persistencePort.findDataProductVersionByUuid("dpv-uuid-123")).thenReturn(dataProductVersion1);
+        when(persistencePort.findDataProductVersionByUuid("dpv-uuid-456")).thenReturn(dataProductVersion2);
+        when(persistencePort.createOrOverride(variable1)).thenReturn(variable1);
+        // The first group is valid, the second one is not
+        doNothing()
+                .doThrow(new BadRequestException("Invalid variables"))
+                .when(validationPort).validateVariablesCanBeAppliedToDescriptor(any(DataProductVersion.class), anyList());
+
+        doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doInTransaction(any(Runnable.class));
+
+        StoreDescriptorVariable useCase = new StoreDescriptorVariable(
+                command, presenter, persistencePort, validationPort, transactionalPort);
+
+        // When & Then - the failure propagates out of the only transaction, so the first group is rolled back too
+        assertThatThrownBy(useCase::execute)
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Invalid variables");
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
+        verify(persistencePort, never()).createOrOverride(variable2);
     }
 
     @Test

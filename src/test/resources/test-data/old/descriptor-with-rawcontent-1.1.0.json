@@ -100,7 +100,7 @@
             "specification": "spec",
             "specificationVersion": "2.0",
             "definition": {
-              "rawContent": "{\"projectId\":\"7197\",\"branch\":\"pluto\",\"x-gitlabUrl\":\"https://gitlab-dgt.eni.com/bda/platform/dpf-discside/configuration-management/infra\"}",
+              "rawContent": "{\"projectId\":\"1234\",\"branch\":\"main\",\"x-gitlabUrl\":\"https://gitlab.example.com/group/project\"}",
               "resolvedRef": false,
               "inline": true
             }
@@ -113,7 +113,7 @@
             },
             "stagesToSkip": []
           },
-          "rawContent": "{\"service\":{\"$href\":\"dummy\"},\"template\":{\"name\":\"FirstTaskSpecifiedName\",\"version\":\"1.0.1\",\"specification\":\"spec\",\"specificationVersion\":\"2.0\",\"definition\":{\"projectId\":\"7197\",\"branch\":\"pluto\",\"x-gitlabUrl\":\"https://gitlab-dgt.eni.com/bda/platform/dpf-discside/configuration-management/infra\"}},\"configurations\":{\"version\":\"1.0.2\",\"params\":{\"input_table\":\"input_table_name\",\"output_table\":\"output_table_name\"},\"stagesToSkip\":[]},\"stageName\":\"dev\"}"
+          "rawContent": "{\"service\":{\"$href\":\"dummy\"},\"template\":{\"name\":\"FirstTaskSpecifiedName\",\"version\":\"1.0.1\",\"specification\":\"spec\",\"specificationVersion\":\"2.0\",\"definition\":{\"projectId\":\"1234\",\"branch\":\"main\",\"x-gitlabUrl\":\"https://gitlab.example.com/group/project\"}},\"configurations\":{\"version\":\"1.0.2\",\"params\":{\"input_table\":\"input_table_name\",\"output_table\":\"output_table_name\"},\"stagesToSkip\":[]},\"stageName\":\"dev\"}"
         },
         {
           "name": "dev:task:2",

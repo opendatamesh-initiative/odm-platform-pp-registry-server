@@ -59,7 +59,7 @@ public class ResponseExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.BAD_REQUEST.value(),
                 "Git Provider Authentication Failed",
                 ex.getMessage(),
-                request.getDescription(false)
+                getUrl(request)
         );
         return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
     }

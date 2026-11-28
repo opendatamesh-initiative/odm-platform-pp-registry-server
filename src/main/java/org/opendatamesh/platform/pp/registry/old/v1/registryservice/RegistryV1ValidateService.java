@@ -15,6 +15,7 @@ import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.exceptions.NotFoundException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductSearchOptions;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionSearchOptions;
+import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionValidationStateRes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -148,6 +149,8 @@ class RegistryV1ValidateService {
         }
         DataProductVersionSearchOptions dataProductVersionSearchOptions = new DataProductVersionSearchOptions();
         dataProductVersionSearchOptions.setDataProductUuid(dataProduct.get().getUuid());
+        // The baseline is the most recent published version, as in Registry V1: pending or rejected versions are ignored
+        dataProductVersionSearchOptions.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         Pageable pageable = PageRequest.of(0, 1, Sort.by(Sort.Direction.DESC, "createdAt"));
         return dataProductVersionsQueryService.findAllShort(pageable, dataProductVersionSearchOptions).stream().findFirst();
     }

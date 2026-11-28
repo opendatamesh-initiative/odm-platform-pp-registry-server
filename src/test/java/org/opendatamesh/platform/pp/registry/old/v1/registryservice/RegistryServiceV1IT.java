@@ -69,7 +69,7 @@ class RegistryServiceV1IT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.0");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
@@ -179,7 +179,7 @@ class RegistryServiceV1IT extends RegistryApplicationIT {
         dataProductVersion.setDescription("Test version description");
         dataProductVersion.setTag("v1.0.0");
         dataProductVersion.setVersionNumber("1.0.24");
-        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.PENDING);
+        dataProductVersion.setValidationState(DataProductVersionValidationStateRes.APPROVED);
         dataProductVersion.setDataProduct(dataProductResponse.getBody());
         dataProductVersion.setSpec("dpds");
         dataProductVersion.setSpecVersion("1.0.0");
@@ -222,4 +222,76 @@ class RegistryServiceV1IT extends RegistryApplicationIT {
         rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + productId));
     }
 
+    /*
+    Feature: Registry V1 only serves published Data Product Versions
+
+    Given a Data Product with a PENDING version "1.0.0" and a REJECTED version "2.0.0"
+    When GET /api/v1/pp/registry/products/<productId>/versions/<version> (and /variables) is called for each version
+    Then the response status is 404, because Registry V1 clients only see APPROVED versions
+    */
+    @Test
+    void whenDataProductVersionIsNotApprovedThenV1EndpointsReturnNotFound() throws IOException {
+        // Given
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName("test-product-v1-not-approved");
+        dataProduct.setDomain("test-domain");
+        dataProduct.setFqn("test.product.v1.not.approved");
+        dataProduct.setDisplayName("Test Product V1 Not Approved");
+        dataProduct.setDescription("Test Product Description");
+        ResponseEntity<DataProductRes> dataProductResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProduct),
+                DataProductRes.class
+        );
+        assertThat(dataProductResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String productId = dataProductResponse.getBody().getUuid();
+
+        String pendingVersionId = createVersion(dataProductResponse.getBody(), "1.0.0", DataProductVersionValidationStateRes.PENDING);
+        String rejectedVersionId = createVersion(dataProductResponse.getBody(), "2.0.0", DataProductVersionValidationStateRes.REJECTED);
+
+        for (String version : new String[]{"1.0.0", "2.0.0"}) {
+            // When
+            ResponseEntity<String> descriptorResponse = rest.exchange(
+                    apiUrlFromString("/api/v1/pp/registry/products/" + productId + "/versions/" + version),
+                    HttpMethod.GET,
+                    null,
+                    String.class
+            );
+            ResponseEntity<String> variablesResponse = rest.exchange(
+                    apiUrlFromString("/api/v1/pp/registry/products/" + productId + "/versions/" + version + "/variables"),
+                    HttpMethod.GET,
+                    null,
+                    String.class
+            );
+
+            // Then
+            assertThat(descriptorResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(variablesResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        }
+
+        // Cleanup
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/" + pendingVersionId));
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/" + rejectedVersionId));
+        rest.delete(apiUrl(RoutesV2.DATA_PRODUCTS, "/" + productId));
+    }
+
+    private String createVersion(DataProductRes dataProduct, String versionNumber, DataProductVersionValidationStateRes validationState) throws IOException {
+        DataProductVersionRes dataProductVersion = new DataProductVersionRes();
+        dataProductVersion.setName("test-version-v1-" + versionNumber);
+        dataProductVersion.setDescription("Test version description");
+        dataProductVersion.setTag("v" + versionNumber);
+        dataProductVersion.setVersionNumber(versionNumber);
+        dataProductVersion.setValidationState(validationState);
+        dataProductVersion.setDataProduct(dataProduct);
+        dataProductVersion.setSpec("dpds");
+        dataProductVersion.setSpecVersion("1.0.0");
+        dataProductVersion.setContent(loadDescriptor("descriptor-with-variables.json"));
+        ResponseEntity<DataProductVersionRes> versionResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS),
+                new HttpEntity<>(dataProductVersion),
+                DataProductVersionRes.class
+        );
+        assertThat(versionResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        return versionResponse.getBody().getUuid();
+    }
 }
