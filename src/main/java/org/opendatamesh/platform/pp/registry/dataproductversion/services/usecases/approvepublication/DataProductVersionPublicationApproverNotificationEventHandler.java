@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.approvepublication;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.DataProductVersionRes;
@@ -18,7 +19,8 @@ public class DataProductVersionPublicationApproverNotificationEventHandler imple
     @Autowired
     private DataProductVersionPublicationApproverService dataProductVersionPublicationApproverService;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Override
     public boolean supportsEventType(EventTypeRes eventType) {

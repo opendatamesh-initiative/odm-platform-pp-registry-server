@@ -42,10 +42,10 @@ class DataProductApprover implements UseCase {
 
 
             dataProduct.setValidationState(APPROVED);
-            dataProduct = persistencePort.save(dataProduct);
+            DataProduct approvedDataProduct = persistencePort.save(dataProduct);
 
-            notificationsPort.emitDataProductInitialized(dataProduct);
-            presenter.presentDataProductApproved(dataProduct);
+            transactionalPort.doAfterCommit(() -> notificationsPort.emitDataProductInitialized(approvedDataProduct));
+            presenter.presentDataProductApproved(approvedDataProduct);
         });
     }
 

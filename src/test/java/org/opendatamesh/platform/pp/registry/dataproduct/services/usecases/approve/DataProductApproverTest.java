@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.approve;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -29,6 +30,16 @@ class DataProductApproverTest {
 
     @Mock
     private TransactionalOutboundPort transactionalPort;
+
+    @BeforeEach
+    void runAfterCommitActionsImmediately() {
+        // Simulates a committed transaction: the actions registered to run after the commit are run right away
+        lenient().doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doAfterCommit(any(Runnable.class));
+    }
 
     @Test
     void whenCommandIsNullThenThrowBadRequestException() {
@@ -201,6 +212,49 @@ class DataProductApproverTest {
         verify(persistencePort).findByUuid(dataProduct.getUuid());
         verify(persistencePort).save(any(DataProduct.class));
         verify(notificationsPort).emitDataProductInitialized(dataProduct);
+        verify(presenter).presentDataProductApproved(dataProduct);
+
+        // Verify that validation state is set to APPROVED
+        verify(persistencePort).save(argThat(savedDataProduct ->
+                DataProductValidationState.APPROVED.equals(savedDataProduct.getValidationState())));
+    }
+
+    @Test
+    void whenTransactionDoesNotCommitThenInitializedEventIsNotEmitted() {
+        // Given
+        DataProduct dataProduct = new DataProduct();
+        dataProduct.setFqn("test.domain:test-product");
+        dataProduct.setUuid("test-uuid-123");
+        dataProduct.setName("Test Product");
+        dataProduct.setDomain("test.domain");
+        dataProduct.setDisplayName("Test Product Display Name");
+        dataProduct.setDescription("Test Product Description");
+        dataProduct.setValidationState(DataProductValidationState.PENDING);
+        DataProductApproveCommand command = new DataProductApproveCommand(dataProduct);
+
+        when(persistencePort.findByUuid(dataProduct.getUuid())).thenReturn(dataProduct);
+        when(persistencePort.save(any(DataProduct.class))).thenReturn(dataProduct);
+
+        doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doInTransaction(any(Runnable.class));
+        // The transaction does not commit: the actions registered to run after the commit never run
+        doNothing().when(transactionalPort).doAfterCommit(any(Runnable.class));
+
+        DataProductApprover approver = new DataProductApprover(
+                command, presenter, notificationsPort, persistencePort, transactionalPort);
+
+        // When
+        approver.execute();
+
+        // Then
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
+        verify(transactionalPort).doAfterCommit(any(Runnable.class));
+        verify(persistencePort).findByUuid(dataProduct.getUuid());
+        verify(persistencePort).save(any(DataProduct.class));
+        verify(notificationsPort, never()).emitDataProductInitialized(dataProduct);
         verify(presenter).presentDataProductApproved(dataProduct);
 
         // Verify that validation state is set to APPROVED

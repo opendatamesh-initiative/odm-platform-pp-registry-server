@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 
@@ -278,6 +279,19 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
     @Override
     protected DataProduct toEntity(DataProductRes resource) {
         return mapper.toEntity(resource);
+    }
+
+    @Override
+    protected void clearIdentifiers(DataProduct objectToCreate) {
+        objectToCreate.setUuid(null);
+        if (objectToCreate.getDataProductRepo() != null) {
+            objectToCreate.getDataProductRepo().setUuid(null);
+        }
+        if (objectToCreate.getAdditionalDataProductRepos() != null) {
+            objectToCreate.getAdditionalDataProductRepos().stream()
+                    .filter(Objects::nonNull)
+                    .forEach(additionalRepo -> additionalRepo.setUuid(null));
+        }
     }
 
     @Override

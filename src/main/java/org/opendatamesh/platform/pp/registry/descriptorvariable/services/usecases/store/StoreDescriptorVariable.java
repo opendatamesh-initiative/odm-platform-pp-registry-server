@@ -38,11 +38,12 @@ class StoreDescriptorVariable implements UseCase {
         List<DescriptorVariable> descriptorVariables = command.descriptorVariables();
         Map<String, List<DescriptorVariable>> variablesByDpvUuid = groupVariablesByDataProductVersionUuid(descriptorVariables);
 
-        for (Map.Entry<String, List<DescriptorVariable>> entry : variablesByDpvUuid.entrySet()) {
-            String dataProductVersionUuid = entry.getKey();
-            List<DescriptorVariable> groupVariables = entry.getValue();
+        // A single transaction for all the groups: a failure on any group stores nothing.
+        transactionalPort.doInTransaction(() -> {
+            for (Map.Entry<String, List<DescriptorVariable>> entry : variablesByDpvUuid.entrySet()) {
+                String dataProductVersionUuid = entry.getKey();
+                List<DescriptorVariable> groupVariables = entry.getValue();
 
-            transactionalPort.doInTransaction(() -> {
                 DataProductVersion dataProductVersion = persistencePort.findDataProductVersionByUuid(dataProductVersionUuid);
                 validationPort.validateVariablesCanBeAppliedToDescriptor(dataProductVersion, groupVariables);
 
@@ -50,8 +51,8 @@ class StoreDescriptorVariable implements UseCase {
                     DescriptorVariable saved = persistencePort.createOrOverride(descriptorVariable);
                     presenter.presentDescriptorVariableStored(saved);
                 }
-            });
-        }
+            }
+        });
     }
 
     private Map<String, List<DescriptorVariable>> groupVariablesByDataProductVersionUuid(List<DescriptorVariable> descriptorVariables) {

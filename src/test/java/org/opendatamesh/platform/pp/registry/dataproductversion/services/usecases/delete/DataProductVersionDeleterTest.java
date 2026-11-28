@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.delete;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -32,6 +33,16 @@ class DataProductVersionDeleterTest {
 
     @Mock
     private TransactionalOutboundPort transactionalPort;
+
+    @BeforeEach
+    void runAfterCommitActionsImmediately() {
+        // Simulates a committed transaction: the actions registered to run after the commit are run right away
+        lenient().doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doAfterCommit(any(Runnable.class));
+    }
 
     @Test
     void whenCommandIsNullThenThrowBadRequestException() {
@@ -240,6 +251,42 @@ class DataProductVersionDeleterTest {
         verify(persistencePort).findByUuid(dataProductVersion.getUuid());
         verify(persistencePort).delete(dataProductVersion);
         verify(notificationsPort).emitDataProductVersionDeleted(dataProductVersion);
+        verify(presenter).presentDataProductVersionDeleted(dataProductVersion);
+    }
+
+    @Test
+    void whenTransactionDoesNotCommitThenDeletedEventIsNotEmitted() {
+        // Given
+        DataProductVersionShort dataProductVersion = new DataProductVersionShort();
+        dataProductVersion.setUuid("test-uuid-123");
+        dataProductVersion.setName("Test Version");
+        dataProductVersion.setTag("v1.0.0");
+        dataProductVersion.setDescription("Test Version Description");
+
+        DataProductVersionDeleteCommand command = new DataProductVersionDeleteCommand(dataProductVersion.getUuid(), null, null);
+
+        when(persistencePort.findByUuid(dataProductVersion.getUuid())).thenReturn(dataProductVersion);
+
+        doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doInTransaction(any(Runnable.class));
+        // The transaction does not commit: the actions registered to run after the commit never run
+        doNothing().when(transactionalPort).doAfterCommit(any(Runnable.class));
+
+        DataProductVersionDeleter deleter = new DataProductVersionDeleter(
+                command, presenter, notificationsPort, persistencePort, transactionalPort);
+
+        // When
+        deleter.execute();
+
+        // Then
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
+        verify(transactionalPort).doAfterCommit(any(Runnable.class));
+        verify(persistencePort).findByUuid(dataProductVersion.getUuid());
+        verify(persistencePort).delete(dataProductVersion);
+        verify(notificationsPort, never()).emitDataProductVersionDeleted(dataProductVersion);
         verify(presenter).presentDataProductVersionDeleted(dataProductVersion);
     }
 

@@ -18,7 +18,7 @@ public class DataProductDocumentationFieldsRes {
     @Schema(description = "The description of the data product")
     private String description;
 
-    @Schema(description = "The data product repository (replaces the whole object when provided)")
+    @Schema(description = "The data product repository. When provided, its fields replace the ones of the existing repository (the repository is created if the data product has none). When omitted, the existing repository is left unchanged.")
     private DataProductRepoRes dataProductRepo;
 
     @Schema(description = "Additional keyed Git remotes. When provided, replaces the whole list (empty list removes all extras). When omitted, existing extras are left unchanged.")

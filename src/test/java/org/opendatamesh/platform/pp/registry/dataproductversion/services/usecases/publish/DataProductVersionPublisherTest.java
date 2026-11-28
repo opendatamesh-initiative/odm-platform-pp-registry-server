@@ -48,6 +48,16 @@ class DataProductVersionPublisherTest {
     @Mock
     private TransactionalOutboundPort transactionalPort;
 
+    @BeforeEach
+    void runAfterCommitActionsImmediately() {
+        // Simulates a committed transaction: the actions registered to run after the commit are run right away
+        lenient().doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doAfterCommit(any(Runnable.class));
+    }
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
@@ -315,7 +325,7 @@ class DataProductVersionPublisherTest {
         when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
                 .thenReturn(Optional.empty());
         when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
-        when(dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
                 .thenReturn(Optional.empty());
         
         DataProduct dataProduct = new DataProduct();
@@ -342,8 +352,71 @@ class DataProductVersionPublisherTest {
         verify(dataProductPersistencePort).findByUuid(dataProductVersion.getDataProductUuid());
         verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
         verify(dataProductVersionPersistencePort).save(any(DataProductVersion.class));
-        verify(dataProductVersionPersistencePort).findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
+        verify(dataProductVersionPersistencePort).findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
         verify(notificationsPort).emitDataProductVersionPublicationRequested(dataProductVersion, null);
+        verify(presenter).presentDataProductVersionPublished(dataProductVersion);
+
+        // Verify that validation state is set to PENDING
+        verify(dataProductVersionPersistencePort).save(argThat(savedDataProductVersion ->
+                DataProductVersionValidationState.PENDING.equals(savedDataProductVersion.getValidationState())));
+    }
+
+    @Test
+    void whenTransactionDoesNotCommitThenPublicationRequestedEventIsNotEmitted() {
+        // Given
+        DataProductVersion dataProductVersion = new DataProductVersion();
+        dataProductVersion.setUuid("test-uuid-123");
+        dataProductVersion.setDataProductUuid("data-product-uuid-123");
+        dataProductVersion.setName("Test Version");
+        dataProductVersion.setDescription("Test Version Description");
+        dataProductVersion.setTag("v1.0.0");
+        dataProductVersion.setVersionNumber("v1.0.0");
+        dataProductVersion.setSpec("dpds");
+        dataProductVersion.setSpecVersion("1.0.0");
+        
+        // Create a simple JSON content
+        JsonNode content = objectMapper.createObjectNode()
+                .put("name", "Test Version")
+                .put("version", "1.0.0");
+        dataProductVersion.setContent(content);
+        
+        DataProductVersionPublishCommand command = new DataProductVersionPublishCommand(dataProductVersion);
+
+        when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
+                .thenReturn(Optional.empty());
+        when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
+                .thenReturn(Optional.empty());
+        
+        DataProduct dataProduct = new DataProduct();
+        dataProduct.setUuid(dataProductVersion.getDataProductUuid());
+        dataProduct.setFqn("test.domain.TestProduct");
+        dataProduct.setValidationState(DataProductValidationState.APPROVED);
+        when(dataProductPersistencePort.findByUuid(dataProductVersion.getDataProductUuid())).thenReturn(dataProduct);
+        mockDescriptorPortForSuccessfulPublish(dataProduct, dataProductVersion);
+
+        doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doInTransaction(any(Runnable.class));
+        // The transaction does not commit: the actions registered to run after the commit never run
+        doNothing().when(transactionalPort).doAfterCommit(any(Runnable.class));
+
+        DataProductVersionPublisher publisher = new DataProductVersionPublisher(
+                command, presenter, notificationsPort, dataProductVersionPersistencePort, dataProductPersistencePort, descriptorHandlerPort, transactionalPort);
+
+        // When
+        publisher.execute();
+
+        // Then
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
+        verify(transactionalPort).doAfterCommit(any(Runnable.class));
+        verify(dataProductPersistencePort).findByUuid(dataProductVersion.getDataProductUuid());
+        verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
+        verify(dataProductVersionPersistencePort).save(any(DataProductVersion.class));
+        verify(dataProductVersionPersistencePort).findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
+        verify(notificationsPort, never()).emitDataProductVersionPublicationRequested(dataProductVersion, null);
         verify(presenter).presentDataProductVersionPublished(dataProductVersion);
 
         // Verify that validation state is set to PENDING
@@ -402,6 +475,65 @@ class DataProductVersionPublisherTest {
         assertThatThrownBy(() -> publisher.execute())
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("Impossible to publish a data product version already existent and in PENDING validation state.");
+
+        verify(transactionalPort).doInTransaction(any(Runnable.class));
+        verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
+        verify(dataProductPersistencePort).findByUuid(dataProductVersion.getDataProductUuid());
+        verifyNoMoreInteractions(dataProductVersionPersistencePort, dataProductPersistencePort);
+        verifyNoInteractions(notificationsPort, presenter);
+    }
+
+    @Test
+    void whenExistingDataProductVersionHasNoValidationStateThenThrowBadRequestException() {
+        // Given
+        DataProductVersion dataProductVersion = new DataProductVersion();
+        dataProductVersion.setUuid("test-uuid-123");
+        dataProductVersion.setDataProductUuid("data-product-uuid-123");
+        dataProductVersion.setName("Test Version");
+        dataProductVersion.setDescription("Test Version Description");
+        dataProductVersion.setTag("v1.0.0");
+        dataProductVersion.setVersionNumber("v1.0.0");
+        dataProductVersion.setSpec("dpds");
+        dataProductVersion.setSpecVersion("1.0.0");
+        
+        JsonNode content = objectMapper.createObjectNode()
+                .put("name", "Test Version")
+                .put("version", "1.0.0");
+        dataProductVersion.setContent(content);
+        DataProductVersionPublishCommand command = new DataProductVersionPublishCommand(dataProductVersion);
+
+        DataProductVersionShort existingDataProductVersion = new DataProductVersionShort();
+        existingDataProductVersion.setUuid("existing-uuid");
+        existingDataProductVersion.setDataProductUuid(dataProductVersion.getDataProductUuid());
+        existingDataProductVersion.setTag(dataProductVersion.getTag());
+        existingDataProductVersion.setVersionNumber(dataProductVersion.getVersionNumber());
+        existingDataProductVersion.setValidationState(null);
+
+        when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
+                .thenReturn(Optional.of(existingDataProductVersion));
+
+        // Mock the data product lookup
+        DataProduct dataProduct = new DataProduct();
+        dataProduct.setUuid(dataProductVersion.getDataProductUuid());
+        dataProduct.setFqn("test-domain:test-product");
+        dataProduct.setValidationState(DataProductValidationState.APPROVED);
+        when(dataProductPersistencePort.findByUuid(dataProductVersion.getDataProductUuid()))
+                .thenReturn(dataProduct);
+        mockDescriptorPortForSuccessfulPublish(dataProduct, dataProductVersion);
+
+        doAnswer(invocation -> {
+            Runnable runnable = invocation.getArgument(0);
+            runnable.run();
+            return null;
+        }).when(transactionalPort).doInTransaction(any(Runnable.class));
+
+        DataProductVersionPublisher publisher = new DataProductVersionPublisher(
+                command, presenter, notificationsPort, dataProductVersionPersistencePort, dataProductPersistencePort, descriptorHandlerPort, transactionalPort);
+
+        // When & Then
+        assertThatThrownBy(() -> publisher.execute())
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Impossible to publish a data product version already existent and without a validation state.");
 
         verify(transactionalPort).doInTransaction(any(Runnable.class));
         verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
@@ -498,7 +630,7 @@ class DataProductVersionPublisherTest {
         when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
                 .thenReturn(Optional.of(existingDataProductVersion));
         when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
-        when(dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
                 .thenReturn(Optional.empty());
         
         DataProduct dataProduct = new DataProduct();
@@ -526,7 +658,7 @@ class DataProductVersionPublisherTest {
         verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
         verify(dataProductVersionPersistencePort).delete(existingDataProductVersion.getUuid());
         verify(dataProductVersionPersistencePort).save(any(DataProductVersion.class));
-        verify(dataProductVersionPersistencePort).findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
+        verify(dataProductVersionPersistencePort).findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
         verify(notificationsPort).emitDataProductVersionPublicationRequested(dataProductVersion, null);
         verify(presenter).presentDataProductVersionPublished(dataProductVersion);
 
@@ -557,7 +689,7 @@ class DataProductVersionPublisherTest {
         when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
                 .thenReturn(Optional.empty());
         when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
-        when(dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
                 .thenReturn(Optional.empty());
         
         DataProduct dataProduct = new DataProduct();
@@ -586,7 +718,7 @@ class DataProductVersionPublisherTest {
         verify(dataProductPersistencePort).findByUuid(dataProductVersion.getDataProductUuid());
         verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
         verify(dataProductVersionPersistencePort).save(any(DataProductVersion.class));
-        verify(dataProductVersionPersistencePort).findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
+        verify(dataProductVersionPersistencePort).findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
         verify(notificationsPort).emitDataProductVersionPublicationRequested(dataProductVersion, null);
         verify(presenter).presentDataProductVersionPublished(dataProductVersion);
     }
@@ -658,7 +790,7 @@ class DataProductVersionPublisherTest {
         when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
                 .thenReturn(Optional.empty());
         when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
-        when(dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
                 .thenReturn(Optional.empty());
         
         DataProduct dataProduct = new DataProduct();
@@ -726,7 +858,7 @@ class DataProductVersionPublisherTest {
         when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber()))
                 .thenReturn(Optional.empty());
         when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
-        when(dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid()))
                 .thenReturn(Optional.of(previousVersionShort));
         when(dataProductVersionPersistencePort.findByUuid(previousVersionShort.getUuid()))
                 .thenReturn(previousVersion);
@@ -755,7 +887,7 @@ class DataProductVersionPublisherTest {
         verify(dataProductPersistencePort).findByUuid(dataProductVersion.getDataProductUuid());
         verify(dataProductVersionPersistencePort).findByDataProductUuidAndVersionNumber(dataProductVersion.getDataProductUuid(), dataProductVersion.getVersionNumber());
         verify(dataProductVersionPersistencePort).save(any(DataProductVersion.class));
-        verify(dataProductVersionPersistencePort).findLatestByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
+        verify(dataProductVersionPersistencePort).findLatestApprovedByDataProductUuidExcludingUuid(dataProductVersion.getDataProductUuid(), dataProductVersion.getUuid());
         verify(dataProductVersionPersistencePort).findByUuid(previousVersionShort.getUuid());
         verify(notificationsPort).emitDataProductVersionPublicationRequested(dataProductVersion, previousVersion);
         verify(presenter).presentDataProductVersionPublished(dataProductVersion);
@@ -918,7 +1050,7 @@ class DataProductVersionPublisherTest {
         when(dataProductVersionPersistencePort.findByDataProductUuidAndVersionNumber(anyString(), anyString()))
                 .thenReturn(Optional.empty());
         when(dataProductVersionPersistencePort.save(any(DataProductVersion.class))).thenReturn(dataProductVersion);
-        when(dataProductVersionPersistencePort.findLatestByDataProductUuidExcludingUuid(anyString(), anyString()))
+        when(dataProductVersionPersistencePort.findLatestApprovedByDataProductUuidExcludingUuid(anyString(), anyString()))
                 .thenReturn(Optional.empty());
         mockDescriptorPortForSuccessfulPublish(dataProduct, dataProductVersion);
         stubTransaction();

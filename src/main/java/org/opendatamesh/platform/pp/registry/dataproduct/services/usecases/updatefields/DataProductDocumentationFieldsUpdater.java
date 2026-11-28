@@ -2,6 +2,7 @@ package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.upda
 
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductAdditionalRepo;
+import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRepo;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.utils.usecases.TransactionalOutboundPort;
 import org.opendatamesh.platform.pp.registry.utils.usecases.UseCase;
@@ -40,12 +41,9 @@ class DataProductDocumentationFieldsUpdater implements UseCase {
             if (command.description() != null) {
                 dataProduct.setDescription(command.description());
             }
-            // Full replace of dataProductRepo: set whole object or null
+            // Replace the repository fields only when present; omit leaves the existing repository unchanged.
             if (command.dataProductRepo() != null) {
-                command.dataProductRepo().setDataProduct(dataProduct);
-                dataProduct.setDataProductRepo(command.dataProductRepo());
-            } else {
-                dataProduct.setDataProductRepo(null);
+                replaceDataProductRepo(dataProduct, command.dataProductRepo());
             }
 
             // Replace additional repos only when the list is present; omit leaves existing extras unchanged.
@@ -56,6 +54,29 @@ class DataProductDocumentationFieldsUpdater implements UseCase {
             dataProduct = persistencePort.save(dataProduct);
             presenter.presentDataProductFieldsUpdated(dataProduct);
         });
+    }
+
+    private void replaceDataProductRepo(DataProduct dataProduct, DataProductRepo newRepo) {
+        DataProductRepo persistedRepo = dataProduct.getDataProductRepo();
+        if (persistedRepo == null) {
+            // The identifier coming from the client is ignored: a new repository row is created.
+            newRepo.setUuid(null);
+            newRepo.setDataProduct(dataProduct);
+            dataProduct.setDataProductRepo(newRepo);
+            return;
+        }
+        // Copy the fields onto the managed entity instead of attaching the (detached) incoming one.
+        persistedRepo.setExternalIdentifier(newRepo.getExternalIdentifier());
+        persistedRepo.setName(newRepo.getName());
+        persistedRepo.setDescription(newRepo.getDescription());
+        persistedRepo.setDescriptorRootPath(newRepo.getDescriptorRootPath());
+        persistedRepo.setRemoteUrlHttp(newRepo.getRemoteUrlHttp());
+        persistedRepo.setRemoteUrlSsh(newRepo.getRemoteUrlSsh());
+        persistedRepo.setDefaultBranch(newRepo.getDefaultBranch());
+        persistedRepo.setProviderType(newRepo.getProviderType());
+        persistedRepo.setProviderBaseUrl(newRepo.getProviderBaseUrl());
+        persistedRepo.setOwnerId(newRepo.getOwnerId());
+        persistedRepo.setOwnerType(newRepo.getOwnerType());
     }
 
     private void replaceAdditionalDataProductRepos(DataProduct dataProduct, List<DataProductAdditionalRepo> additionalRepos) {

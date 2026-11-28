@@ -1,6 +1,7 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.init;
 
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
+import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductValidationState;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.utils.usecases.TransactionalOutboundPort;
 import org.opendatamesh.platform.pp.registry.utils.usecases.UseCase;
@@ -38,10 +39,10 @@ class DataProductInitializer implements UseCase {
             handleExistentDataProduct(dataProduct);
 
             dataProduct.setValidationState(PENDING);
-            dataProduct = persistencePort.save(dataProduct);
+            DataProduct initializedDataProduct = persistencePort.save(dataProduct);
 
-            notificationsPort.emitDataProductInitializationRequested(dataProduct);
-            presenter.presentDataProductInitialized(dataProduct);
+            transactionalPort.doAfterCommit(() -> notificationsPort.emitDataProductInitializationRequested(initializedDataProduct));
+            presenter.presentDataProductInitialized(initializedDataProduct);
         });
     }
 
@@ -49,14 +50,19 @@ class DataProductInitializer implements UseCase {
         Optional<DataProduct> existentDataProduct = persistencePort.findByFqn(dataProduct.getFqn());
 
         if (existentDataProduct.isPresent()) {
-            switch (existentDataProduct.get().getValidationState()) {
+            DataProductValidationState existentValidationState = existentDataProduct.get().getValidationState();
+            if (existentValidationState == null) {
+                // e.g. a data product created through the CRUD API without a validation state
+                throw new BadRequestException("Impossible to init a data product already existent and without a validation state.");
+            }
+            switch (existentValidationState) {
                 case PENDING ->
                         throw new BadRequestException("Impossible to init a data product already existent and in PENDING validation state.");
                 case APPROVED ->
                         throw new BadRequestException("Impossible to init a data product already existent and APPROVED.");
                 case REJECTED -> persistencePort.delete(existentDataProduct.get());
                 default ->
-                        throw new IllegalStateException(String.format("DataProductInitializer use case, unexpected data product validation state: %s", dataProduct.getValidationState()));
+                        throw new IllegalStateException(String.format("DataProductInitializer use case, unexpected data product validation state: %s", existentValidationState));
             }
         }
     }

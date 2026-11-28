@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.opendatamesh.platform.pp.registry.utils.repositories.PagingAndSortingAndSpecificationExecutorRepository;
+import org.opendatamesh.platform.pp.registry.utils.repositories.UniqueConstraintViolations;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.Serializable;
@@ -55,17 +56,27 @@ public abstract class GenericCrudServiceImpl<T, ID extends Serializable> impleme
 
     @Override
     public  T create(T objectToCreate) {
-        T result = transactionTemplate.execute(status -> {
+        T result = UniqueConstraintViolations.translate(() -> transactionTemplate.execute(status -> {
             validate(objectToCreate);
+            clearIdentifiers(objectToCreate);
             reconcile(objectToCreate);
             beforeCreation(objectToCreate);
             T r = getRepository().save(objectToCreate);
             afterCreation(objectToCreate, r);
             return r;
-        });
+        }));
         afterCreationCommit(result);
         return result;
     }
+
+    /**
+     * Clears the identifier of the object to create (and the identifiers of its cascaded children).
+     * <p>
+     * A create must always insert a new row: identifiers coming from the client (e.g. copied by the mapper
+     * from the request body) would otherwise make {@code save()} merge onto an existing row, or fail when no
+     * row with that identifier exists.
+     */
+    protected abstract void clearIdentifiers(T objectToCreate);
 
     protected void afterCreationCommit(T createdEntity) {
 
@@ -83,7 +94,7 @@ public abstract class GenericCrudServiceImpl<T, ID extends Serializable> impleme
 
     @Override
     public  T overwrite(ID identifier, T objectToOverwrite) {
-        T overwrittenObject = transactionTemplate.execute(status -> {
+        T overwrittenObject = UniqueConstraintViolations.translate(() -> transactionTemplate.execute(status -> {
             validate(objectToOverwrite);
             checkExistenceOrThrow(identifier);
             reconcile(objectToOverwrite);
@@ -91,7 +102,7 @@ public abstract class GenericCrudServiceImpl<T, ID extends Serializable> impleme
             T result = getRepository().save(objectToOverwrite);
             afterOverWrite(objectToOverwrite, result);
             return result;
-        });
+        }));
         afterOverwriteCommit(overwrittenObject);
         return overwrittenObject;
     }

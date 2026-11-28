@@ -1,6 +1,7 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.publish;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.opendatamesh.dpds.model.DataProductVersion;
 import org.opendatamesh.dpds.parser.Parser;
 import org.opendatamesh.dpds.parser.ParserFactory;
@@ -11,8 +12,14 @@ import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
+import java.util.List;
 
 class DataProductVersionPublisherDpdsDescriptorOutboundPort implements DataProductVersionPublisherDescriptorOutboundPort {
+
+    /**
+     * Fields that {@link DpdsFieldGenerationVisitor} may generate when missing.
+     */
+    private static final List<String> GENERATED_FIELDS = List.of("entityType", "id", "fullyQualifiedName");
 
     private final DescriptorValidatorFactory descriptorValidatorFactory;
     private final Parser parser = ParserFactory.getParser();
@@ -60,11 +67,44 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPort implements DataProdu
             dataProductVersion.getComponents().accept(visitor);
         }
 
+        JsonNode enrichedContent;
         try {
-            return parser.serialize(dataProductVersion);
+            enrichedContent = parser.serialize(dataProductVersion);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+        // The parser serializes with NON_EMPTY inclusion, which would drop empty objects, arrays and strings
+        // (e.g. an OpenAPI "paths": {}) from the stored descriptor: keep the original content and only add
+        // the generated fields to it.
+        JsonNode result = descriptorContent.deepCopy();
+        mergeGeneratedFields(result, enrichedContent);
+        return result;
+    }
+
+    private static void mergeGeneratedFields(JsonNode original, JsonNode enriched) {
+        if (original == null || enriched == null) {
+            return;
+        }
+        if (original.isObject() && enriched.isObject()) {
+            ObjectNode originalObject = (ObjectNode) original;
+            for (String generatedField : GENERATED_FIELDS) {
+                JsonNode generatedValue = enriched.get(generatedField);
+                if (generatedValue != null && generatedValue.isTextual() && isMissingOrBlank(originalObject.get(generatedField))) {
+                    originalObject.set(generatedField, generatedValue);
+                }
+            }
+            originalObject.fieldNames().forEachRemaining(fieldName ->
+                    mergeGeneratedFields(originalObject.get(fieldName), enriched.get(fieldName)));
+        } else if (original.isArray() && enriched.isArray()) {
+            int size = Math.min(original.size(), enriched.size());
+            for (int i = 0; i < size; i++) {
+                mergeGeneratedFields(original.get(i), enriched.get(i));
+            }
+        }
+    }
+
+    private static boolean isMissingOrBlank(JsonNode node) {
+        return node == null || node.isNull() || (node.isTextual() && !StringUtils.hasText(node.asText()));
     }
 
     @Override

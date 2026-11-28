@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.descriptorvalidator;
 
+import org.opendatamesh.dpds.model.core.ComponentBase;
 import org.springframework.util.StringUtils;
 
 final class DpdsValidationHelpers {
@@ -7,6 +8,14 @@ final class DpdsValidationHelpers {
     private static final SemanticVersionValidator SEMVER = new SemanticVersionValidator();
 
     private DpdsValidationHelpers() {
+    }
+
+    /**
+     * Whether the entry is a DPDS Reference Object ({"$ref": ...}): its content lives in the referenced
+     * document, so the required-field checks of the inline object do not apply to it.
+     */
+    static boolean isReferenceObject(ComponentBase component) {
+        return component != null && StringUtils.hasText(component.getRef());
     }
 
     static void validateRequiredStringField(String value, String fieldPath, DpdsDescriptorValidationContext context) {

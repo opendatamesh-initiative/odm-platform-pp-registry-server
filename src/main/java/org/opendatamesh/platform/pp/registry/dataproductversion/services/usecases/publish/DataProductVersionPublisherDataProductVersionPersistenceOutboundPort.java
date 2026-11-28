@@ -9,7 +9,7 @@ interface DataProductVersionPublisherDataProductVersionPersistenceOutboundPort {
 
     Optional<DataProductVersionShort> findByDataProductUuidAndVersionNumber(String dataProductUuid, String versionNumber);
 
-    Optional<DataProductVersionShort> findLatestByDataProductUuidExcludingUuid(String dataProductUuid, String excludeUuid);
+    Optional<DataProductVersionShort> findLatestApprovedByDataProductUuidExcludingUuid(String dataProductUuid, String excludeUuid);
 
     DataProductVersion findByUuid(String dataProductVersionUuid);
 
