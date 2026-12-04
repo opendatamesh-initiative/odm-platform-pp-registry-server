@@ -35,6 +35,10 @@ public class DataProductRes extends VersionedRes {
     @Schema(description = "Optional additional keyed Git remotes associated with the data product (non-root repositories). Empty list is valid; omitted for products with only the root repository.")
     private List<DataProductAdditionalRepoRes> additionalDataProductRepos;
 
+    @Schema(description = "Link to the blueprint the data product comes from or is associated with (same shape as the descriptor `blueprint` block). " +
+            "Null when the data product is not linked to a blueprint. Written through `init` and `update-documentation-fields`.")
+    private DataProductBlueprintRes blueprint;
+
     public String getUuid() {
         return uuid;
     }
@@ -105,5 +109,13 @@ public class DataProductRes extends VersionedRes {
 
     public void setAdditionalDataProductRepos(List<DataProductAdditionalRepoRes> additionalDataProductRepos) {
         this.additionalDataProductRepos = additionalDataProductRepos;
+    }
+
+    public DataProductBlueprintRes getBlueprint() {
+        return blueprint;
+    }
+
+    public void setBlueprint(DataProductBlueprintRes blueprint) {
+        this.blueprint = blueprint;
     }
 }

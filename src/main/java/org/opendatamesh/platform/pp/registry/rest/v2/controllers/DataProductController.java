@@ -91,7 +91,8 @@ public class DataProductController {
         return dataProductsService.findAllResourcesFiltered(pageable, searchOptions);
     }
 
-    @Operation(summary = "Update data product", description = "Updates an existing data product by its UUID")
+    @Operation(summary = "Update data product", description = "Updates an existing data product by its UUID. A null or absent `blueprint` keeps the stored blueprint link; " +
+            "to remove the link use `POST /products/update-documentation-fields` with `\"blueprint\": null`.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Data product updated successfully",
                     content = @Content(schema = @Schema(implementation = DataProductRes.class))),

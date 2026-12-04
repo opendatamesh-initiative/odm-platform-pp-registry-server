@@ -3,11 +3,12 @@ package org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversi
 import com.fasterxml.jackson.databind.JsonNode;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductBlueprintMapper;
 import org.opendatamesh.platform.pp.registry.dataproductversion.entities.DataProductVersion;
 import org.opendatamesh.platform.pp.registry.dataproductversion.entities.DataProductVersionShort;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproductversion.usecases.resolve.ResolveDataProductVersionResultRes;
 
-@Mapper(componentModel = "spring", uses = DataProductVersionAdditionalTagMapper.class)
+@Mapper(componentModel = "spring", uses = {DataProductVersionAdditionalTagMapper.class, DataProductBlueprintMapper.class})
 public interface DataProductVersionMapper {
     
     // Methods for full entity

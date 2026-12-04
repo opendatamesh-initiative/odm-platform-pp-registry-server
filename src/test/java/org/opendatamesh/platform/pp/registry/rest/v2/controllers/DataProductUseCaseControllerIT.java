@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.rest.v2.controllers;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,7 @@ import org.opendatamesh.platform.pp.registry.client.notification.NotificationCli
 import org.opendatamesh.platform.pp.registry.rest.v2.RegistryApplicationIT;
 import org.opendatamesh.platform.pp.registry.rest.v2.RoutesV2;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductAdditionalRepoRes;
+import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductBlueprintRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductRepoOwnerTypeRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductRepoProviderTypeRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductRepoRes;
@@ -23,18 +25,19 @@ import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.useca
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.init.DataProductInitResultRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.reject.DataProductRejectCommandRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.reject.DataProductRejectResultRes;
-import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.updatefields.DataProductDocumentationFieldsRes;
-import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.updatefields.DataProductDocumentationFieldsUpdateCommandRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.updatefields.DataProductDocumentationFieldsUpdateResultRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.event.EventTypeRes;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.event.EventTypeVersion;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.event.ResourceType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -940,13 +943,12 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
         String createdUuid = createdDataProduct.getUuid();
 
         // Given - Update displayName and description
-        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
-        updateFields.setUuid(createdUuid);
-        updateFields.setDisplayName("Updated Display Name");
-        updateFields.setDescription("Updated Description");
+        Map<String, Object> updateFields = new LinkedHashMap<>();
+        updateFields.put("uuid", createdUuid);
+        updateFields.put("displayName", "Updated Display Name");
+        updateFields.put("description", "Updated Description");
 
-        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
-        updateCommand.setDataProduct(updateFields);
+        Map<String, Object> updateCommand = Map.of("dataProduct", updateFields);
 
         // When
         ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = rest.postForEntity(
@@ -994,12 +996,11 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
         String createdUuid = initResponse.getBody().getDataProduct().getUuid();
 
         // Given - Update command with null uuid
-        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
-        updateFields.setUuid(null);
-        updateFields.setDisplayName("Updated Display Name");
+        Map<String, Object> updateFields = new LinkedHashMap<>();
+        updateFields.put("uuid", null);
+        updateFields.put("displayName", "Updated Display Name");
 
-        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
-        updateCommand.setDataProduct(updateFields);
+        Map<String, Object> updateCommand = Map.of("dataProduct", updateFields);
 
         // When
         ResponseEntity<String> response = rest.postForEntity(
@@ -1019,12 +1020,11 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
     @Test
     public void whenUpdateDocumentationFieldsDataProductWithNonExistentUuidThenReturnNotFound() {
         // Given - Update command with non-existent uuid
-        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
-        updateFields.setUuid("non-existent-uuid-12345");
-        updateFields.setDisplayName("Updated Display Name");
+        Map<String, Object> updateFields = new LinkedHashMap<>();
+        updateFields.put("uuid", "non-existent-uuid-12345");
+        updateFields.put("displayName", "Updated Display Name");
 
-        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
-        updateCommand.setDataProduct(updateFields);
+        Map<String, Object> updateCommand = Map.of("dataProduct", updateFields);
 
         // When
         ResponseEntity<String> response = rest.postForEntity(
@@ -1041,16 +1041,15 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
     public void whenUpdateDocumentationFieldsWithAdditionalReposThenPersistExtras() {
         DataProductRes created = createDataProductWithRootRepo("test-update-fields-add-extras");
 
-        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
-        updateFields.setUuid(created.getUuid());
-        updateFields.setDataProductRepo(createRootRepoRes(created.getDataProductRepo().getName()));
-        updateFields.setAdditionalDataProductRepos(List.of(
+        Map<String, Object> updateFields = new LinkedHashMap<>();
+        updateFields.put("uuid", created.getUuid());
+        updateFields.put("dataProductRepo", createRootRepoRes(created.getDataProductRepo().getName()));
+        updateFields.put("additionalDataProductRepos", List.of(
                 createAdditionalRepoRes("infra-repo"),
                 createAdditionalRepoRes("app-repo")
         ));
 
-        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
-        updateCommand.setDataProduct(updateFields);
+        Map<String, Object> updateCommand = Map.of("dataProduct", updateFields);
 
         ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = rest.postForEntity(
                 apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
@@ -1085,13 +1084,12 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
                 "app-repo"
         );
 
-        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
-        updateFields.setUuid(created.getUuid());
-        updateFields.setDisplayName("Updated Display Name");
-        updateFields.setDataProductRepo(createRootRepoRes(created.getDataProductRepo().getName()));
+        Map<String, Object> updateFields = new LinkedHashMap<>();
+        updateFields.put("uuid", created.getUuid());
+        updateFields.put("displayName", "Updated Display Name");
+        updateFields.put("dataProductRepo", createRootRepoRes(created.getDataProductRepo().getName()));
 
-        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
-        updateCommand.setDataProduct(updateFields);
+        Map<String, Object> updateCommand = Map.of("dataProduct", updateFields);
 
         ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = rest.postForEntity(
                 apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
@@ -1124,13 +1122,12 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
                 "app-repo"
         );
 
-        DataProductDocumentationFieldsRes updateFields = new DataProductDocumentationFieldsRes();
-        updateFields.setUuid(created.getUuid());
-        updateFields.setDataProductRepo(createRootRepoRes(created.getDataProductRepo().getName()));
-        updateFields.setAdditionalDataProductRepos(List.of());
+        Map<String, Object> updateFields = new LinkedHashMap<>();
+        updateFields.put("uuid", created.getUuid());
+        updateFields.put("dataProductRepo", createRootRepoRes(created.getDataProductRepo().getName()));
+        updateFields.put("additionalDataProductRepos", List.of());
 
-        DataProductDocumentationFieldsUpdateCommandRes updateCommand = new DataProductDocumentationFieldsUpdateCommandRes();
-        updateCommand.setDataProduct(updateFields);
+        Map<String, Object> updateCommand = Map.of("dataProduct", updateFields);
 
         ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = rest.postForEntity(
                 apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
@@ -1146,6 +1143,300 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
                 DataProductRes.class
         );
         assertThat(getResponse.getBody().getAdditionalDataProductRepos()).isEmpty();
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    // ========== BLUEPRINT LINK TESTS ==========
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithBlueprintThenLinkIsSetAndReturnedByGet() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-set");
+
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertBlueprint(response.getBody().getDataProduct().getBlueprint(), "bp-uuid-1", "bp-one");
+
+        DataProductRes fetched = getDataProduct(created.getUuid());
+        assertBlueprint(fetched.getBlueprint(), "bp-uuid-1", "bp-one");
+        assertThat(fetched.getBlueprint().getBlueprintDisplayName()).isEqualTo("bp-one Display");
+        assertThat(fetched.getBlueprint().getBlueprintVersionUuid()).isEqualTo("bp-one-version-uuid");
+        assertThat(fetched.getBlueprint().getBlueprintVersionNumber()).isEqualTo("1.0.0");
+        assertThat(fetched.getBlueprint().getBlueprintVersionTag()).isEqualTo("v1.0.0");
+        assertThat(fetched.getBlueprint().getParameters() == null || fetched.getBlueprint().getParameters().isNull()).isTrue();
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithAnotherBlueprintThenLinkIsReplaced() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-replace");
+        Map<String, Object> setFields = documentationFields(created.getUuid());
+        setFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+        assertThat(postUpdateDocumentationFields(setFields).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        Map<String, Object> replaceFields = documentationFields(created.getUuid());
+        Map<String, Object> replacement = new LinkedHashMap<>();
+        replacement.put("blueprintUuid", "bp-uuid-2");
+        replacement.put("blueprintName", "bp-two");
+        replaceFields.put("blueprint", replacement);
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(replaceFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        DataProductBlueprintRes blueprint = getDataProduct(created.getUuid()).getBlueprint();
+        assertBlueprint(blueprint, "bp-uuid-2", "bp-two");
+        assertThat(blueprint.getBlueprintDisplayName()).isNull();
+        assertThat(blueprint.getBlueprintVersionUuid()).isNull();
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithNullBlueprintThenLinkIsRemovedAndRepositoryKept() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-remove");
+        Map<String, Object> setFields = documentationFields(created.getUuid());
+        setFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+        assertThat(postUpdateDocumentationFields(setFields).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        Map<String, Object> removeFields = documentationFields(created.getUuid());
+        removeFields.put("blueprint", null);
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(removeFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().getDataProduct().getBlueprint()).isNull();
+        DataProductRes fetched = getDataProduct(created.getUuid());
+        assertThat(fetched.getBlueprint()).isNull();
+        assertThat(fetched.getDataProductRepo()).isNotNull();
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsOmitsBlueprintThenLinkIsUnchanged() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-omit");
+        Map<String, Object> setFields = documentationFields(created.getUuid());
+        setFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+        assertThat(postUpdateDocumentationFields(setFields).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("displayName", "Updated Display Name");
+        updateFields.put("dataProductRepo", createRootRepoRes(created.getDataProductRepo().getName()));
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        DataProductRes fetched = getDataProduct(created.getUuid());
+        assertThat(fetched.getDisplayName()).isEqualTo("Updated Display Name");
+        assertBlueprint(fetched.getBlueprint(), "bp-uuid-1", "bp-one");
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenLinkOnlyUpdateThenRepositoriesAreKept() {
+        DataProductRes created = createDataProductWithAdditionalRepos("test-blueprint-link-only", "infra-repo", "app-repo");
+
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        DataProductRes fetched = getDataProduct(created.getUuid());
+        assertBlueprint(fetched.getBlueprint(), "bp-uuid-1", "bp-one");
+        assertThat(fetched.getDataProductRepo()).isNotNull();
+        assertThat(fetched.getDataProductRepo().getName()).isEqualTo(created.getDataProductRepo().getName());
+        assertThat(fetched.getAdditionalDataProductRepos())
+                .extracting(DataProductAdditionalRepoRes::getRepositoryKey)
+                .containsExactlyInAnyOrder("infra-repo", "app-repo");
+        assertThat(fetched.getDisplayName()).isEqualTo(created.getDisplayName());
+        assertThat(fetched.getDescription()).isEqualTo(created.getDescription());
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithNullDataProductRepoThenRepositoryIsClearedAndExtrasUnchanged() {
+        DataProductRes created = createDataProductWithAdditionalRepos("test-blueprint-clear-repo", "infra-repo", "app-repo");
+
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("dataProductRepo", null);
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        DataProductRes fetched = getDataProduct(created.getUuid());
+        assertThat(fetched.getDataProductRepo()).isNull();
+        assertThat(fetched.getAdditionalDataProductRepos())
+                .extracting(DataProductAdditionalRepoRes::getRepositoryKey)
+                .containsExactlyInAnyOrder("infra-repo", "app-repo");
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithBlueprintWithoutSchemaVersionThenDefaultIsApplied() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-schema-version");
+
+        Map<String, Object> blueprint = blueprintBlock("bp-uuid-1", "bp-one");
+        blueprint.remove("schemaVersion");
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("blueprint", blueprint);
+
+        ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> response = postUpdateDocumentationFields(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().getDataProduct().getBlueprint().getSchemaVersion()).isEqualTo("1");
+        assertThat(getDataProduct(created.getUuid()).getBlueprint().getSchemaVersion()).isEqualTo("1");
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithBlueprintWithoutUuidThenReturnBadRequest() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-missing-uuid");
+
+        Map<String, Object> blueprint = blueprintBlock("bp-uuid-1", "bp-one");
+        blueprint.remove("blueprintUuid");
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("blueprint", blueprint);
+
+        ResponseEntity<String> response = postUpdateDocumentationFieldsForString(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("Blueprint UUID is required");
+        assertThat(getDataProduct(created.getUuid()).getBlueprint()).isNull();
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenUpdateDocumentationFieldsWithBlueprintWithoutNameThenReturnBadRequest() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-missing-name");
+
+        Map<String, Object> blueprint = blueprintBlock("bp-uuid-1", "bp-one");
+        blueprint.put("blueprintName", " ");
+        Map<String, Object> updateFields = documentationFields(created.getUuid());
+        updateFields.put("blueprint", blueprint);
+
+        ResponseEntity<String> response = postUpdateDocumentationFieldsForString(updateFields);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("Blueprint name is required");
+
+        cleanupDataProduct(created.getUuid());
+    }
+
+    @Test
+    public void whenInitializeDataProductWithBlueprintThenLinkIsStoredAndReturned() {
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName("test-init-blueprint-product");
+        dataProduct.setDomain("test-init-blueprint-domain");
+        dataProduct.setFqn("test-init-blueprint-domain:test-init-blueprint-product");
+        DataProductBlueprintRes blueprint = new DataProductBlueprintRes();
+        blueprint.setBlueprintUuid("bp-uuid-1");
+        blueprint.setBlueprintName("bp-one");
+        blueprint.setBlueprintVersionNumber("1.0.0");
+        blueprint.setParameters(JsonNodeFactory.instance.objectNode().put("region", "eu-west-1"));
+        dataProduct.setBlueprint(blueprint);
+
+        DataProductInitCommandRes initCommand = new DataProductInitCommandRes();
+        initCommand.setDataProduct(dataProduct);
+
+        ResponseEntity<DataProductInitResultRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/init"),
+                new HttpEntity<>(initCommand),
+                DataProductInitResultRes.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String createdUuid = response.getBody().getDataProduct().getUuid();
+        assertBlueprint(response.getBody().getDataProduct().getBlueprint(), "bp-uuid-1", "bp-one");
+
+        DataProductBlueprintRes fetched = getDataProduct(createdUuid).getBlueprint();
+        assertBlueprint(fetched, "bp-uuid-1", "bp-one");
+        assertThat(fetched.getSchemaVersion()).isEqualTo("1");
+        assertThat(fetched.getBlueprintVersionNumber()).isEqualTo("1.0.0");
+        assertThat(fetched.getParameters().get("region").asText()).isEqualTo("eu-west-1");
+
+        cleanupDataProduct(createdUuid);
+    }
+
+    @Test
+    public void whenInitializeDataProductWithBlueprintWithoutUuidThenReturnBadRequest() {
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName("test-init-blueprint-invalid");
+        dataProduct.setDomain("test-init-blueprint-domain");
+        dataProduct.setFqn("test-init-blueprint-domain:test-init-blueprint-invalid");
+        DataProductBlueprintRes blueprint = new DataProductBlueprintRes();
+        blueprint.setBlueprintName("bp-one");
+        dataProduct.setBlueprint(blueprint);
+
+        DataProductInitCommandRes initCommand = new DataProductInitCommandRes();
+        initCommand.setDataProduct(dataProduct);
+
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/init"),
+                new HttpEntity<>(initCommand),
+                String.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("Blueprint UUID is required");
+    }
+
+    @Test
+    public void whenDeleteDataProductWithBlueprintThenDataProductAndLinkAreDeleted() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-delete");
+        Map<String, Object> setFields = documentationFields(created.getUuid());
+        setFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+        assertThat(postUpdateDocumentationFields(setFields).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        DataProductDeleteCommandRes deleteCommand = new DataProductDeleteCommandRes();
+        deleteCommand.setDataProductUuid(created.getUuid());
+        ResponseEntity<Void> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/delete"),
+                new HttpEntity<>(deleteCommand),
+                Void.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        ResponseEntity<String> getResponse = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()),
+                String.class
+        );
+        assertThat(getResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    public void whenOverwriteDataProductWithoutBlueprintThenLinkIsKept() {
+        DataProductRes created = createDataProductWithRootRepo("test-blueprint-put");
+        Map<String, Object> setFields = documentationFields(created.getUuid());
+        setFields.put("blueprint", blueprintBlock("bp-uuid-1", "bp-one"));
+        assertThat(postUpdateDocumentationFields(setFields).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        DataProductRes overwrite = getDataProduct(created.getUuid());
+        overwrite.setBlueprint(null);
+        overwrite.setDescription("Overwritten description");
+
+        ResponseEntity<DataProductRes> response = rest.exchange(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + created.getUuid()),
+                HttpMethod.PUT,
+                new HttpEntity<>(overwrite),
+                DataProductRes.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertBlueprint(response.getBody().getBlueprint(), "bp-uuid-1", "bp-one");
+        DataProductRes fetched = getDataProduct(created.getUuid());
+        assertThat(fetched.getDescription()).isEqualTo("Overwritten description");
+        assertBlueprint(fetched.getBlueprint(), "bp-uuid-1", "bp-one");
 
         cleanupDataProduct(created.getUuid());
     }
@@ -1233,5 +1524,55 @@ public class DataProductUseCaseControllerIT extends RegistryApplicationIT {
         additionalRepo.setOwnerId("test-org");
         additionalRepo.setOwnerType(DataProductRepoOwnerTypeRes.ORGANIZATION);
         return additionalRepo;
+    }
+
+    private Map<String, Object> documentationFields(String uuid) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("uuid", uuid);
+        return fields;
+    }
+
+    private Map<String, Object> blueprintBlock(String blueprintUuid, String blueprintName) {
+        Map<String, Object> blueprint = new LinkedHashMap<>();
+        blueprint.put("schemaVersion", "1");
+        blueprint.put("blueprintUuid", blueprintUuid);
+        blueprint.put("blueprintName", blueprintName);
+        blueprint.put("blueprintDisplayName", blueprintName + " Display");
+        blueprint.put("blueprintVersionUuid", blueprintName + "-version-uuid");
+        blueprint.put("blueprintVersionNumber", "1.0.0");
+        blueprint.put("blueprintVersionTag", "v1.0.0");
+        return blueprint;
+    }
+
+    private ResponseEntity<DataProductDocumentationFieldsUpdateResultRes> postUpdateDocumentationFields(Map<String, Object> dataProductFields) {
+        return rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
+                new HttpEntity<>(Map.of("dataProduct", dataProductFields)),
+                DataProductDocumentationFieldsUpdateResultRes.class
+        );
+    }
+
+    private ResponseEntity<String> postUpdateDocumentationFieldsForString(Map<String, Object> dataProductFields) {
+        return rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/update-documentation-fields"),
+                new HttpEntity<>(Map.of("dataProduct", dataProductFields)),
+                String.class
+        );
+    }
+
+    private DataProductRes getDataProduct(String uuid) {
+        ResponseEntity<DataProductRes> response = rest.getForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS, "/" + uuid),
+                DataProductRes.class
+        );
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private void assertBlueprint(DataProductBlueprintRes blueprint, String expectedUuid, String expectedName) {
+        assertThat(blueprint).isNotNull();
+        assertThat(blueprint.getBlueprintUuid()).isEqualTo(expectedUuid);
+        assertThat(blueprint.getBlueprintName()).isEqualTo(expectedName);
+        assertThat(blueprint.getSchemaVersion()).isEqualTo("1");
     }
 }

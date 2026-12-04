@@ -1,7 +1,10 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.entities;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.hibernate.annotations.Fetch;
 import org.hibernate.annotations.FetchMode;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.opendatamesh.platform.pp.registry.utils.entities.VersionedEntity;
 
 import jakarta.persistence.*;
@@ -43,6 +46,10 @@ public class DataProduct extends VersionedEntity {
     @OneToMany(mappedBy = "dataProduct", orphanRemoval = true, cascade = CascadeType.ALL)
     @Fetch(FetchMode.SELECT)
     private List<DataProductAdditionalRepo> additionalDataProductRepos;
+
+    @Column(name = "blueprint", columnDefinition = "jsonb")
+    @JdbcTypeCode(SqlTypes.JSON)
+    private JsonNode blueprint;
 
     public String getUuid() {
         return uuid;
@@ -114,5 +121,13 @@ public class DataProduct extends VersionedEntity {
 
     public void setAdditionalDataProductRepos(List<DataProductAdditionalRepo> additionalDataProductRepos) {
         this.additionalDataProductRepos = additionalDataProductRepos;
+    }
+
+    public JsonNode getBlueprint() {
+        return blueprint;
+    }
+
+    public void setBlueprint(JsonNode blueprint) {
+        this.blueprint = blueprint;
     }
 }

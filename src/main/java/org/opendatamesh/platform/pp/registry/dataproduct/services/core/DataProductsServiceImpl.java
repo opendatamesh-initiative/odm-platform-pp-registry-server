@@ -1,5 +1,7 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.services.core;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductAdditionalRepo;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRepo;
@@ -27,6 +29,11 @@ import java.util.Set;
 
 @Service
 public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudServiceImpl<DataProductSearchOptions, DataProductRes, DataProduct, String> implements DataProductsService {
+
+    private static final String BLUEPRINT_UUID_FIELD = "blueprintUuid";
+    private static final String BLUEPRINT_NAME_FIELD = "blueprintName";
+    private static final String BLUEPRINT_SCHEMA_VERSION_FIELD = "schemaVersion";
+    private static final String DEFAULT_BLUEPRINT_SCHEMA_VERSION = "1";
 
     private final DataProductMapper mapper;
     private final DataProductsRepository repository;
@@ -63,6 +70,10 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
         // Validate additional data product repositories if present
         if (objectToValidate.getAdditionalDataProductRepos() != null) {
             validateAdditionalDataProductRepos(objectToValidate.getAdditionalDataProductRepos());
+        }
+
+        if (objectToValidate.getBlueprint() != null) {
+            validateBlueprint(objectToValidate.getBlueprint());
         }
     }
 
@@ -179,6 +190,14 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
         validateLength("Owner ID", additionalRepo.getOwnerId(), 255);
     }
 
+    private void validateBlueprint(JsonNode blueprint) {
+        if (!blueprint.isObject()) {
+            throw new BadRequestException("Blueprint must be an object");
+        }
+        validateRequired("Blueprint UUID", blueprint.path(BLUEPRINT_UUID_FIELD).asText(null));
+        validateRequired("Blueprint name", blueprint.path(BLUEPRINT_NAME_FIELD).asText(null));
+    }
+
     private void validateRequired(String fieldName, String value) {
         if (!StringUtils.hasText(value)) {
             throw new BadRequestException(fieldName + " is required");
@@ -210,6 +229,16 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
                     reconcileAdditionalRepo(additionalRepo, objectToReconcile);
                 }
             }
+        }
+
+        if (objectToReconcile.getBlueprint() instanceof ObjectNode blueprint) {
+            reconcileBlueprintSchemaVersion(blueprint);
+        }
+    }
+
+    private void reconcileBlueprintSchemaVersion(ObjectNode blueprint) {
+        if (!StringUtils.hasText(blueprint.path(BLUEPRINT_SCHEMA_VERSION_FIELD).asText(null))) {
+            blueprint.put(BLUEPRINT_SCHEMA_VERSION_FIELD, DEFAULT_BLUEPRINT_SCHEMA_VERSION);
         }
     }
 
@@ -275,7 +304,20 @@ public class DataProductsServiceImpl extends GenericMappedAndFilteredCrudService
     public DataProductRes overwriteResource(String uuid, DataProductRes resource) {
         // Force the UUID in the resource to match the path parameter
         resource.setUuid(uuid);
-        return super.overwriteResource(uuid, resource);
+        DataProduct entityToOverwrite = toEntity(resource);
+        keepBlueprintWhenOmitted(uuid, entityToOverwrite);
+        return toRes(overwrite(uuid, entityToOverwrite));
+    }
+
+    /**
+     * The blueprint link is managed through init and update-documentation-fields:
+     * a generic overwrite without the link must not remove it.
+     */
+    private void keepBlueprintWhenOmitted(String uuid, DataProduct entityToOverwrite) {
+        if (entityToOverwrite.getBlueprint() == null) {
+            repository.findById(uuid)
+                    .ifPresent(existing -> entityToOverwrite.setBlueprint(existing.getBlueprint()));
+        }
     }
 
     /**

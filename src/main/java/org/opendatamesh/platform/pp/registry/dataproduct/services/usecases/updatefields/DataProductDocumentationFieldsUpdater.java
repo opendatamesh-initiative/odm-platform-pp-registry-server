@@ -2,6 +2,7 @@ package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.upda
 
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductAdditionalRepo;
+import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRepo;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.utils.usecases.TransactionalOutboundPort;
 import org.opendatamesh.platform.pp.registry.utils.usecases.UseCase;
@@ -40,12 +41,9 @@ class DataProductDocumentationFieldsUpdater implements UseCase {
             if (command.description() != null) {
                 dataProduct.setDescription(command.description());
             }
-            // Full replace of dataProductRepo: set whole object or null
-            if (command.dataProductRepo() != null) {
-                command.dataProductRepo().setDataProduct(dataProduct);
-                dataProduct.setDataProductRepo(command.dataProductRepo());
-            } else {
-                dataProduct.setDataProductRepo(null);
+            // Merge-patch of dataProductRepo: omitted keeps it, null removes it, object replaces it.
+            if (command.dataProductRepoPresent()) {
+                replaceDataProductRepo(dataProduct, command.dataProductRepo());
             }
 
             // Replace additional repos only when the list is present; omit leaves existing extras unchanged.
@@ -53,9 +51,21 @@ class DataProductDocumentationFieldsUpdater implements UseCase {
                 replaceAdditionalDataProductRepos(dataProduct, command.additionalDataProductRepos());
             }
 
+            // Merge-patch of the blueprint link: omitted keeps it, null removes it, object replaces it.
+            if (command.blueprintPresent()) {
+                dataProduct.setBlueprint(command.blueprint());
+            }
+
             dataProduct = persistencePort.save(dataProduct);
             presenter.presentDataProductFieldsUpdated(dataProduct);
         });
+    }
+
+    private void replaceDataProductRepo(DataProduct dataProduct, DataProductRepo dataProductRepo) {
+        if (dataProductRepo != null) {
+            dataProductRepo.setDataProduct(dataProduct);
+        }
+        dataProduct.setDataProductRepo(dataProductRepo);
     }
 
     private void replaceAdditionalDataProductRepos(DataProduct dataProduct, List<DataProductAdditionalRepo> additionalRepos) {

@@ -17,6 +17,7 @@ import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updat
 import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updatefields.DataProductDocumentationFieldsUpdaterFactory;
 import org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updatefields.DataProductFieldsUpdatePresenter;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductAdditionalRepoMapper;
+import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductBlueprintMapper;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductMapper;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.DataProductRepoMapper;
 import org.opendatamesh.platform.pp.registry.rest.v2.resources.dataproduct.usecases.approve.DataProductApproveCommandRes;
@@ -51,6 +52,8 @@ public class DataProductsUseCasesService {
     private DataProductRepoMapper dataProductRepoMapper;
     @Autowired
     private DataProductAdditionalRepoMapper dataProductAdditionalRepoMapper;
+    @Autowired
+    private DataProductBlueprintMapper dataProductBlueprintMapper;
 
     public DataProductInitResultRes initializeDataProduct(DataProductInitCommandRes initCommandRes) {
         DataProductInitCommand initCommand = new DataProductInitCommand(mapper.toEntity(initCommandRes.getDataProduct()));
@@ -119,11 +122,14 @@ public class DataProductsUseCasesService {
                 documentationFieldsRes.getDisplayName(),
                 documentationFieldsRes.getDescription(),
                 documentationFieldsRes.getDataProductRepo() != null ? dataProductRepoMapper.toEntity(documentationFieldsRes.getDataProductRepo()) : null,
+                documentationFieldsRes.isDataProductRepoPresent(),
                 documentationFieldsRes.getAdditionalDataProductRepos() != null
                         ? documentationFieldsRes.getAdditionalDataProductRepos().stream()
                         .map(dataProductAdditionalRepoMapper::toEntity)
                         .toList()
-                        : null
+                        : null,
+                dataProductBlueprintMapper.toEntity(documentationFieldsRes.getBlueprint()),
+                documentationFieldsRes.isBlueprintPresent()
         );
 
         DataProductDocumentationFieldsUpdateResultHolder resultHolder = new DataProductDocumentationFieldsUpdateResultHolder();
