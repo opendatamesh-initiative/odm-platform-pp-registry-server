@@ -1,5 +1,8 @@
 package org.opendatamesh.platform.pp.registry.dataproduct.services.usecases.updatefields;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -7,6 +10,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProduct;
 import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductAdditionalRepo;
+import org.opendatamesh.platform.pp.registry.dataproduct.entities.DataProductRepo;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.opendatamesh.platform.pp.registry.exceptions.NotFoundException;
 import org.opendatamesh.platform.pp.registry.utils.usecases.TransactionalOutboundPort;
@@ -46,7 +50,7 @@ class DataProductDocumentationFieldsUpdaterTest {
 
     @Test
     void whenUuidIsNullThenThrowBadRequestException() {
-        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(null, "Display", "Desc", null, null);
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(null, "Display", "Desc", null, false, null, null, false);
         DataProductDocumentationFieldsUpdater updater = new DataProductDocumentationFieldsUpdater(command, presenter, persistencePort, transactionalPort);
 
         assertThatThrownBy(updater::execute)
@@ -58,7 +62,7 @@ class DataProductDocumentationFieldsUpdaterTest {
 
     @Test
     void whenUuidIsEmptyThenThrowBadRequestException() {
-        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand("", "Display", "Desc", null, null);
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand("", "Display", "Desc", null, false, null, null, false);
         DataProductDocumentationFieldsUpdater updater = new DataProductDocumentationFieldsUpdater(command, presenter, persistencePort, transactionalPort);
 
         assertThatThrownBy(updater::execute)
@@ -70,7 +74,7 @@ class DataProductDocumentationFieldsUpdaterTest {
 
     @Test
     void whenUuidIsBlankThenThrowBadRequestException() {
-        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand("   ", "Display", "Desc", null, null);
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand("   ", "Display", "Desc", null, false, null, null, false);
         DataProductDocumentationFieldsUpdater updater = new DataProductDocumentationFieldsUpdater(command, presenter, persistencePort, transactionalPort);
 
         assertThatThrownBy(updater::execute)
@@ -83,7 +87,7 @@ class DataProductDocumentationFieldsUpdaterTest {
     @Test
     void whenNoExistingDataProductThenThrowNotFoundException() {
         String wrongUuid = "test-uuid-error";
-        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(wrongUuid, "Display", "Desc", null, null);
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(wrongUuid, "Display", "Desc", null, false, null, null, false);
 
         when(persistencePort.findByUuid(wrongUuid))
                 .thenThrow(new NotFoundException("Resource with id=" + wrongUuid + " not found"));
@@ -127,8 +131,8 @@ class DataProductDocumentationFieldsUpdaterTest {
                 "test-uuid-123",
                 "Updated Display",
                 "Updated Description",
-                null,
-                null);
+                null, false,
+                null, null, false);
 
         when(persistencePort.findByUuid("test-uuid-123")).thenReturn(existingDataProduct);
         when(persistencePort.save(any(DataProduct.class))).thenReturn(updatedDataProduct);
@@ -164,7 +168,7 @@ class DataProductDocumentationFieldsUpdaterTest {
         savedDataProduct.setDescription("Updated");
 
         DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
-                "test-uuid-123", "Updated", "Updated", null, null);
+                "test-uuid-123", "Updated", "Updated", null, false, null, null, false);
 
         when(persistencePort.findByUuid("test-uuid-123")).thenReturn(existingDataProduct);
         when(persistencePort.save(any(DataProduct.class))).thenReturn(savedDataProduct);
@@ -192,7 +196,7 @@ class DataProductDocumentationFieldsUpdaterTest {
         incoming.setUuid("incoming-uuid");
 
         DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
-                existingDataProduct.getUuid(), null, null, null, List.of(incoming));
+                existingDataProduct.getUuid(), null, null, null, false, List.of(incoming), null, false);
 
         stubSuccessfulSave(existingDataProduct);
 
@@ -212,7 +216,7 @@ class DataProductDocumentationFieldsUpdaterTest {
         existingDataProduct.setAdditionalDataProductRepos(new ArrayList<>(List.of(additionalRepo("infra-repo"))));
 
         DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
-                existingDataProduct.getUuid(), "Updated Display", null, null, null);
+                existingDataProduct.getUuid(), "Updated Display", null, null, false, null, null, false);
 
         stubSuccessfulSave(existingDataProduct);
 
@@ -234,7 +238,7 @@ class DataProductDocumentationFieldsUpdaterTest {
         )));
 
         DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
-                existingDataProduct.getUuid(), null, null, null, List.of());
+                existingDataProduct.getUuid(), null, null, null, false, List.of(), null, false);
 
         stubSuccessfulSave(existingDataProduct);
 
@@ -252,7 +256,7 @@ class DataProductDocumentationFieldsUpdaterTest {
         )));
 
         DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
-                existingDataProduct.getUuid(), null, null, null, List.of(additionalRepo("data-repo")));
+                existingDataProduct.getUuid(), null, null, null, false, List.of(additionalRepo("data-repo")), null, false);
 
         stubSuccessfulSave(existingDataProduct);
 
@@ -261,6 +265,131 @@ class DataProductDocumentationFieldsUpdaterTest {
         assertThat(capturedSavedDataProduct().getAdditionalDataProductRepos())
                 .extracting(DataProductAdditionalRepo::getRepositoryKey)
                 .containsExactly("data-repo");
+    }
+
+    @Test
+    void whenDataProductRepoOmittedThenExistingRepoIsKept() {
+        DataProduct existingDataProduct = existingDataProduct();
+        DataProductRepo existingRepo = dataProductRepo("existing-repo");
+        existingDataProduct.setDataProductRepo(existingRepo);
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), "Updated Display", null, null, false, null, null, false);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        assertThat(capturedSavedDataProduct().getDataProductRepo()).isSameAs(existingRepo);
+    }
+
+    @Test
+    void whenDataProductRepoExplicitlyNullThenExistingRepoIsRemoved() {
+        DataProduct existingDataProduct = existingDataProduct();
+        existingDataProduct.setDataProductRepo(dataProductRepo("existing-repo"));
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, null, true, null, null, false);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        assertThat(capturedSavedDataProduct().getDataProductRepo()).isNull();
+    }
+
+    @Test
+    void whenDataProductRepoProvidedThenRepoIsReplacedAndParentSet() {
+        DataProduct existingDataProduct = existingDataProduct();
+        existingDataProduct.setDataProductRepo(dataProductRepo("existing-repo"));
+        DataProductRepo incomingRepo = dataProductRepo("incoming-repo");
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, incomingRepo, true, null, null, false);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        DataProduct saved = capturedSavedDataProduct();
+        assertThat(saved.getDataProductRepo()).isSameAs(incomingRepo);
+        assertThat(incomingRepo.getDataProduct()).isSameAs(existingDataProduct);
+    }
+
+    @Test
+    void whenBlueprintProvidedThenBlueprintIsSet() {
+        DataProduct existingDataProduct = existingDataProduct();
+        JsonNode blueprint = blueprint("bp-uuid-1", "bp-one");
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, null, false, null, blueprint, true);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        assertThat(capturedSavedDataProduct().getBlueprint()).isEqualTo(blueprint);
+    }
+
+    @Test
+    void whenBlueprintOmittedThenExistingBlueprintAndRepoAreKept() {
+        DataProduct existingDataProduct = existingDataProduct();
+        JsonNode existingBlueprint = blueprint("bp-uuid-1", "bp-one");
+        DataProductRepo existingRepo = dataProductRepo("existing-repo");
+        existingDataProduct.setBlueprint(existingBlueprint);
+        existingDataProduct.setDataProductRepo(existingRepo);
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), "Updated Display", null, null, false, null, null, false);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        DataProduct saved = capturedSavedDataProduct();
+        assertThat(saved.getBlueprint()).isEqualTo(existingBlueprint);
+        assertThat(saved.getDataProductRepo()).isSameAs(existingRepo);
+    }
+
+    @Test
+    void whenBlueprintExplicitlyNullThenExistingBlueprintIsRemoved() {
+        DataProduct existingDataProduct = existingDataProduct();
+        existingDataProduct.setBlueprint(blueprint("bp-uuid-1", "bp-one"));
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, null, false, null, null, true);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        assertThat(capturedSavedDataProduct().getBlueprint()).isNull();
+    }
+
+    @Test
+    void whenLinkOnlyUpdateThenRepositoriesAreKept() {
+        DataProduct existingDataProduct = existingDataProduct();
+        DataProductRepo existingRepo = dataProductRepo("existing-repo");
+        existingDataProduct.setDataProductRepo(existingRepo);
+        existingDataProduct.setAdditionalDataProductRepos(new ArrayList<>(List.of(additionalRepo("infra-repo"))));
+        existingDataProduct.setBlueprint(blueprint("bp-uuid-1", "bp-one"));
+        JsonNode newBlueprint = blueprint("bp-uuid-2", "bp-two");
+
+        DataProductDocumentationFieldsUpdateCommand command = new DataProductDocumentationFieldsUpdateCommand(
+                existingDataProduct.getUuid(), null, null, null, false, null, newBlueprint, true);
+
+        stubSuccessfulSave(existingDataProduct);
+
+        newUpdater(command).execute();
+
+        DataProduct saved = capturedSavedDataProduct();
+        assertThat(saved.getBlueprint()).isEqualTo(newBlueprint);
+        assertThat(saved.getDataProductRepo()).isSameAs(existingRepo);
+        assertThat(saved.getAdditionalDataProductRepos())
+                .extracting(DataProductAdditionalRepo::getRepositoryKey)
+                .containsExactly("infra-repo");
+        assertThat(saved.getDisplayName()).isEqualTo("Original Display");
+        assertThat(saved.getDescription()).isEqualTo("Original Description");
     }
 
     private DataProductDocumentationFieldsUpdater newUpdater(DataProductDocumentationFieldsUpdateCommand command) {
@@ -299,5 +428,19 @@ class DataProductDocumentationFieldsUpdaterTest {
         additionalRepo.setRepositoryKey(repositoryKey);
         additionalRepo.setName(repositoryKey);
         return additionalRepo;
+    }
+
+    private DataProductRepo dataProductRepo(String name) {
+        DataProductRepo dataProductRepo = new DataProductRepo();
+        dataProductRepo.setName(name);
+        return dataProductRepo;
+    }
+
+    private JsonNode blueprint(String blueprintUuid, String blueprintName) {
+        ObjectNode blueprint = JsonNodeFactory.instance.objectNode();
+        blueprint.put("schemaVersion", "1");
+        blueprint.put("blueprintUuid", blueprintUuid);
+        blueprint.put("blueprintName", blueprintName);
+        return blueprint;
     }
 }

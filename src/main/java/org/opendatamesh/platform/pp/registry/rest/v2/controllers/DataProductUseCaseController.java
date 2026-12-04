@@ -30,7 +30,7 @@ public class DataProductUseCaseController {
     @Autowired
     private DataProductsUseCasesService useCasesService;
 
-    @Operation(summary = "Initialize a data product", description = "Initializes a new data product using the specified configuration")
+    @Operation(summary = "Initialize a data product", description = "Initializes a new data product using the specified configuration. The optional `blueprint` block links the data product to a blueprint (`blueprintUuid` and `blueprintName` required, `schemaVersion` defaults to \"1\").")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "201", description = "Data product initialized successfully",
                     content = @Content(schema = @Schema(implementation = DataProductInitResultRes.class))),
@@ -99,7 +99,11 @@ public class DataProductUseCaseController {
         useCasesService.deleteDataProduct(deleteCommand);
     }
 
-    @Operation(summary = "Update documentation fields of a data product", description = "Update display name, description, data product repository and additional repositories of an existing data product")
+    @Operation(summary = "Update documentation fields of a data product", description = "Update display name, description, data product repository, additional repositories and blueprint link of an existing data product. " +
+            "Per-field semantics: `displayName` is kept when null or blank; `description` is kept when null; " +
+            "`additionalDataProductRepos` is kept when omitted or null, otherwise the whole list is replaced (empty list removes all). " +
+            "`dataProductRepo` and `blueprint` follow merge-patch semantics: omitted key keeps the current value, an object replaces it, an explicit `null` removes it. " +
+            "When present, `blueprint` requires `blueprintUuid` and `blueprintName`; `schemaVersion` defaults to \"1\".")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Data product documentation fields updated successfully",
                     content = @Content(schema = @Schema(implementation = DataProductDocumentationFieldsUpdateResultRes.class))),
