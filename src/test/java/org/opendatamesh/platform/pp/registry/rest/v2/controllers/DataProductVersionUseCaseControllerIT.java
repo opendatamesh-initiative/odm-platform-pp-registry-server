@@ -845,6 +845,116 @@ public class DataProductVersionUseCaseControllerIT extends RegistryApplicationIT
         cleanupDataProduct(createdDataProduct.getUuid());
     }
 
+    // ========== PUBLISH: DPDS 1.1.0 info.team ==========
+
+    @Test
+    public void whenPublishDpds110DescriptorWithTeamThenReturnCreated() throws IOException {
+        // Given
+        DataProductRes createdDataProduct = createApprovedDataProduct("test-publish-team-product");
+        JsonNode content = createTeamDescriptorWithFqn(createdDataProduct.getFqn());
+
+        // When
+        ResponseEntity<DataProductVersionPublishResultRes> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/publish"),
+                new HttpEntity<>(newDpds110PublishCommand(createdDataProduct, content)),
+                DataProductVersionPublishResultRes.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody()).isNotNull();
+        DataProductVersionRes published = response.getBody().getDataProductVersion();
+        assertThat(published.getSpecVersion()).isEqualTo("1.1.0");
+        assertThat(published.getContent().path("info").path("team")).isEqualTo(content.path("info").path("team"));
+
+        // Cleanup
+        cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    @Test
+    public void whenPublishDpds110DescriptorWithTeamMemberWithoutUsernameThenReturnBadRequest() throws IOException {
+        // Given
+        DataProductRes createdDataProduct = createApprovedDataProduct("test-publish-team-no-username-product");
+        JsonNode content = createTeamDescriptorWithFqn(createdDataProduct.getFqn());
+        ((ObjectNode) content.path("info").path("team").path("members").get(1)).remove("username");
+
+        // When
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/publish"),
+                new HttpEntity<>(newDpds110PublishCommand(createdDataProduct, content)),
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("info.team.members[1].username");
+
+        // Cleanup
+        cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    @Test
+    public void whenPublishDpds110DescriptorWithTeamAsArrayThenReturnBadRequest() throws IOException {
+        // Given - old ODCS form: team as a list of members instead of a single team object
+        DataProductRes createdDataProduct = createApprovedDataProduct("test-publish-team-array-product");
+        JsonNode content = createTeamDescriptorWithFqn(createdDataProduct.getFqn());
+        ObjectNode info = (ObjectNode) content.get("info");
+        info.set("team", info.path("team").path("members").deepCopy());
+
+        // When
+        ResponseEntity<String> response = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCT_VERSIONS, "/publish"),
+                new HttpEntity<>(newDpds110PublishCommand(createdDataProduct, content)),
+                String.class
+        );
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("info.team: Invalid type: expected a single object, found an array");
+
+        // Cleanup
+        cleanupDataProduct(createdDataProduct.getUuid());
+    }
+
+    private DataProductRes createApprovedDataProduct(String name) {
+        DataProductRes dataProduct = new DataProductRes();
+        dataProduct.setName(name);
+        dataProduct.setDomain("test-publish-domain");
+        dataProduct.setFqn("test-publish-domain:" + name);
+        dataProduct.setDisplayName(name + " Display Name");
+        dataProduct.setDescription("Test Description for " + name);
+        dataProduct.setValidationState(DataProductValidationStateRes.APPROVED);
+
+        ResponseEntity<DataProductRes> dataProductResponse = rest.postForEntity(
+                apiUrl(RoutesV2.DATA_PRODUCTS),
+                new HttpEntity<>(dataProduct),
+                DataProductRes.class
+        );
+        assertThat(dataProductResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        return dataProductResponse.getBody();
+    }
+
+    private JsonNode createTeamDescriptorWithFqn(String fqn) throws IOException {
+        JsonNode descriptor = loadJsonResourceStatic("test-data/dpds-minimal-v1.1.0-with-team.json");
+        ((ObjectNode) descriptor.get("info")).put("fullyQualifiedName", fqn);
+        return descriptor;
+    }
+
+    private DataProductVersionPublishCommandRes newDpds110PublishCommand(DataProductRes dataProduct, JsonNode content) {
+        DataProductVersionRes dataProductVersion = new DataProductVersionRes();
+        dataProductVersion.setDataProduct(dataProduct);
+        dataProductVersion.setName("Test Version");
+        dataProductVersion.setDescription("Test Version Description");
+        dataProductVersion.setTag("v1.0.0");
+        dataProductVersion.setSpec("dpds");
+        dataProductVersion.setSpecVersion("1.1.0");
+        dataProductVersion.setContent(content);
+
+        DataProductVersionPublishCommandRes publishCommand = new DataProductVersionPublishCommandRes();
+        publishCommand.setDataProductVersion(dataProductVersion);
+        return publishCommand;
+    }
+
     // ========== UPDATE DOCUMENTATION FIELDS ENDPOINT TESTS ==========
 
     @Test

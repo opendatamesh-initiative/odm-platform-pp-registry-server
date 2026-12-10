@@ -1,6 +1,7 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.descriptorvalidator;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.opendatamesh.dpds.model.DataProductVersion;
 import org.opendatamesh.dpds.parser.Parser;
 import org.opendatamesh.dpds.parser.ParserFactory;
@@ -23,6 +24,11 @@ class DpdsDescriptorValidator implements DescriptorValidator {
         DataProductVersion dataProductVersion;
         try {
             dataProductVersion = parser.deserialize(descriptorContent);
+        } catch (MismatchedInputException e) {
+            // e.g. info.team given as an array (old ODCS form) instead of a single object
+            context.addError(DpdsDescriptorParsingErrors.fieldPath(e), DpdsDescriptorParsingErrors.describe(e));
+            context.throwIfHasErrors();
+            return;
         } catch (IOException e) {
             throw new BadRequestException("Failed to parse DPDS descriptor: " + e.getMessage(), e);
         }

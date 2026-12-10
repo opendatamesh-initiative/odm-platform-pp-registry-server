@@ -17,6 +17,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
@@ -25,6 +26,8 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPortTest {
     private static final String DPDS_SPEC = "dpds";
     private static final String DPDS_SPEC_VERSION_1 = "1.0.0";
     private static final String ENRICHMENT_DESCRIPTOR_RESOURCE = "dpds-minimal-for-enrichment-v1.0.0.json";
+    private static final String DPDS_SPEC_VERSION_1_1 = "1.1.0";
+    private static final String TEAM_DESCRIPTOR_RESOURCE = "dpds-minimal-v1.1.0-with-team.json";
 
     private static final String DATA_PRODUCT_FQN = "urn:dpds:testDomain:dataproducts:testDataProduct:1";
     private static final Pattern UUID_PATTERN = Pattern.compile(
@@ -330,5 +333,72 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPortTest {
         assertThat(result.path("info").path("entityType").asText()).isEqualTo("dataproduct");
         assertThat(result.path("info").path("id").asText()).isEqualTo(uuidV5FromFqn(DATA_PRODUCT_FQN));
         assertThat(result.path("interfaceComponents").path("outputPorts").size()).isZero();
+    }
+
+    // ---------- DPDS 1.1.0: info.team ----------
+
+    @Test
+    void whenValidateDpds110DescriptorWithTeamThenNoException() throws IOException {
+        // Given - real factory: spec version 1.1.0 is accepted
+        DataProductVersionPublisherDpdsDescriptorOutboundPort port =
+                new DataProductVersionPublisherDpdsDescriptorOutboundPort(new DescriptorValidatorFactory());
+        JsonNode descriptor = loadDescriptor(TEAM_DESCRIPTOR_RESOURCE);
+
+        // When & Then
+        assertThatCode(() -> port.validateDescriptor(DPDS_SPEC, DPDS_SPEC_VERSION_1_1, descriptor)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void whenValidateDpds110DescriptorWithInvalidTeamMemberThenThrowBadRequestException() throws IOException {
+        // Given
+        DataProductVersionPublisherDpdsDescriptorOutboundPort port =
+                new DataProductVersionPublisherDpdsDescriptorOutboundPort(new DescriptorValidatorFactory());
+        JsonNode descriptor = loadDescriptor(TEAM_DESCRIPTOR_RESOURCE);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) descriptor.path("info").path("team").path("members").get(0))
+                .remove("username");
+
+        // When & Then
+        assertThatThrownBy(() -> port.validateDescriptor(DPDS_SPEC, DPDS_SPEC_VERSION_1_1, descriptor))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("info.team.members[0].username");
+    }
+
+    @Test
+    void whenEnrichDpds110DescriptorWithTeamThenTeamIsPreserved() throws IOException {
+        // Given
+        JsonNode descriptor = loadDescriptor(TEAM_DESCRIPTOR_RESOURCE);
+
+        // When
+        JsonNode result = outboundPort.enrichDescriptorContentIfNeeded(DPDS_SPEC, DPDS_SPEC_VERSION_1_1, descriptor);
+
+        // Then - team is not changed by the field generation
+        assertThat(result.path("info").path("entityType").asText()).isEqualTo("dataproduct");
+        assertThat(result.path("info").path("team")).isEqualTo(descriptor.path("info").path("team"));
+        assertThat(result.path("info").path("team").path("members").get(3).path("x-source").asText()).isEqualTo("manual");
+    }
+
+    @Test
+    void whenExtractVersionNumberFromDpds110DescriptorThenReturnVersion() throws IOException {
+        // Given
+        JsonNode descriptor = loadDescriptor(TEAM_DESCRIPTOR_RESOURCE);
+
+        // When
+        String version = outboundPort.extractVersionNumber(DPDS_SPEC, DPDS_SPEC_VERSION_1_1, descriptor);
+
+        // Then
+        assertThat(version).isEqualTo("1.0.0");
+    }
+
+    @Test
+    void whenExtractFullyQualifiedNameWithTeamAsArrayThenThrowBadRequestExceptionWithFieldPath() throws IOException {
+        // Given - old ODCS form: team as an array
+        JsonNode descriptor = loadDescriptor(TEAM_DESCRIPTOR_RESOURCE);
+        com.fasterxml.jackson.databind.node.ObjectNode info = (com.fasterxml.jackson.databind.node.ObjectNode) descriptor.path("info");
+        info.set("team", info.path("team").path("members").deepCopy());
+
+        // When & Then
+        assertThatThrownBy(() -> outboundPort.extractFullyQualifiedName(descriptor))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Failed to parse DPDS descriptor: info.team: Invalid type: expected a single object, found an array");
     }
 }

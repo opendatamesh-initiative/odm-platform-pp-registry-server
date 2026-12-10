@@ -1,0 +1,48 @@
+{
+  "dataProductDescriptor": "1.1.0",
+  "info": {
+    "fullyQualifiedName": "urn:dpds:testDomain:dataproducts:testDataProduct:1",
+    "domain": "testDomain",
+    "name": "testDataProduct",
+    "displayName": "testDataProduct",
+    "description": "",
+    "version": "1.0.0",
+    "owner": {
+      "id": "john.doe@company.com"
+    },
+    "team": {
+      "id": "sales-analytics",
+      "name": "Sales Analytics",
+      "description": "Team responsible for the data product",
+      "members": [
+        {
+          "username": "john.doe@company.com",
+          "role": "owner"
+        },
+        {
+          "username": "jane.doe@company.com",
+          "role": "data steward",
+          "dateIn": "2026-01-10"
+        },
+        {
+          "username": "alex.smith@company.com",
+          "role": "technical owner",
+          "dateIn": "2025-03-01",
+          "dateOut": "2026-06-30",
+          "replacedByUsername": "sam.taylor@company.com"
+        },
+        {
+          "username": "sam.taylor@company.com",
+          "role": "technical owner",
+          "dateIn": "2026-07-01",
+          "x-source": "manual"
+        }
+      ],
+      "tags": ["sales"],
+      "x-costCenter": "cc-001"
+    }
+  },
+  "interfaceComponents": {
+    "outputPorts": []
+  }
+}
