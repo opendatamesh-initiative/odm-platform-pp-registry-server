@@ -1,11 +1,14 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.publish;
 
+import org.opendatamesh.dpds.model.blueprint.Blueprint;
 import org.opendatamesh.dpds.model.components.Components;
 import org.opendatamesh.dpds.model.core.ExternalDocs;
 import org.opendatamesh.dpds.model.core.StandardDefinition;
 import org.opendatamesh.dpds.model.info.ContactPoint;
 import org.opendatamesh.dpds.model.info.Info;
 import org.opendatamesh.dpds.model.info.Owner;
+import org.opendatamesh.dpds.model.info.Team;
+import org.opendatamesh.dpds.model.info.TeamMember;
 import org.opendatamesh.dpds.model.interfaces.*;
 import org.opendatamesh.dpds.model.internals.ApplicationComponent;
 import org.opendatamesh.dpds.model.internals.InfrastructuralComponent;
@@ -52,6 +55,9 @@ class DpdsFieldGenerationVisitor implements DataProductVersionVisitor, InfoVisit
 
         if (info.getOwner() != null) {
             info.getOwner().accept(this);
+        }
+        if (info.getTeam() != null) {
+            info.getTeam().accept(this);
         }
         if (info.getContactPoints() != null && !info.getContactPoints().isEmpty()) {
             for (int i = 0; i < info.getContactPoints().size(); i++) {
@@ -141,8 +147,23 @@ class DpdsFieldGenerationVisitor implements DataProductVersionVisitor, InfoVisit
     }
 
     @Override
+    public void visit(Blueprint blueprint) {
+        // No fields to generate for Blueprint
+    }
+
+    @Override
     public void visit(Owner owner) {
         // No field generated for Owner
+    }
+
+    @Override
+    public void visit(Team team) {
+        // No field generated for Team
+    }
+
+    @Override
+    public void visit(TeamMember teamMember) {
+        // No field generated for TeamMember
     }
 
     @Override

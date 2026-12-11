@@ -1,12 +1,14 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.publish;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.opendatamesh.dpds.model.DataProductVersion;
 import org.opendatamesh.dpds.parser.Parser;
 import org.opendatamesh.dpds.parser.ParserFactory;
 import org.opendatamesh.platform.pp.registry.dataproductversion.entities.DescriptorSpec;
 import org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.descriptorvalidator.DescriptorValidator;
 import org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.descriptorvalidator.DescriptorValidatorFactory;
+import org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.descriptorvalidator.DpdsDescriptorParsingErrors;
 import org.opendatamesh.platform.pp.registry.exceptions.BadRequestException;
 import org.springframework.util.StringUtils;
 
@@ -36,12 +38,7 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPort implements DataProdu
             return descriptorContent;
         }
 
-        DataProductVersion dataProductVersion;
-        try {
-            dataProductVersion = parser.deserialize(descriptorContent);
-        } catch (IOException e) {
-            throw new BadRequestException("Failed to parse DPDS descriptor: " + e.getMessage(), e);
-        }
+        DataProductVersion dataProductVersion = deserialize(descriptorContent);
         if (dataProductVersion == null) {
             return descriptorContent;
         }
@@ -78,12 +75,7 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPort implements DataProdu
                     descriptorSpec, descriptorSpecVersion));
         }
 
-        DataProductVersion dataProductVersion;
-        try {
-            dataProductVersion = parser.deserialize(descriptorContent);
-        } catch (IOException e) {
-            throw new BadRequestException("Failed to parse DPDS descriptor: " + e.getMessage(), e);
-        }
+        DataProductVersion dataProductVersion = deserialize(descriptorContent);
 
         if (dataProductVersion == null || dataProductVersion.getInfo() == null) {
             throw new BadRequestException("DPDS descriptor is missing the 'info' section");
@@ -99,12 +91,7 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPort implements DataProdu
 
     @Override
     public String extractFullyQualifiedName(JsonNode descriptorContent) {
-        DataProductVersion dataProductVersion;
-        try {
-            dataProductVersion = parser.deserialize(descriptorContent);
-        } catch (IOException e) {
-            throw new BadRequestException("Failed to parse DPDS descriptor: " + e.getMessage(), e);
-        }
+        DataProductVersion dataProductVersion = deserialize(descriptorContent);
 
         if (dataProductVersion == null || dataProductVersion.getInfo() == null) {
             throw new BadRequestException("DPDS descriptor is missing the 'info' section");
@@ -116,5 +103,16 @@ class DataProductVersionPublisherDpdsDescriptorOutboundPort implements DataProdu
         }
 
         return fullyQualifiedName;
+    }
+
+    private DataProductVersion deserialize(JsonNode descriptorContent) {
+        try {
+            return parser.deserialize(descriptorContent);
+        } catch (MismatchedInputException e) {
+            // e.g. info.team given as an array (old ODCS form) instead of a single object
+            throw new BadRequestException("Failed to parse DPDS descriptor: " + DpdsDescriptorParsingErrors.format(e), e);
+        } catch (IOException e) {
+            throw new BadRequestException("Failed to parse DPDS descriptor: " + e.getMessage(), e);
+        }
     }
 }

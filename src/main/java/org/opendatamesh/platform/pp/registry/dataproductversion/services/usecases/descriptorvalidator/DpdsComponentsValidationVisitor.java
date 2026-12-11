@@ -45,6 +45,11 @@ class DpdsComponentsValidationVisitor implements DataProductVersionVisitor {
     public void visit(org.opendatamesh.dpds.model.core.ExternalDocs externalDocs) {
     }
 
+    @Override
+    public void visit(org.opendatamesh.dpds.model.blueprint.Blueprint blueprint) {
+        // Blueprint lineage is optional, nothing to validate
+    }
+
     private void validateComponentMap(Map<String, ?> componentMap, String mapType) {
         if (componentMap == null) return;
         for (String key : componentMap.keySet()) {

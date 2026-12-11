@@ -1,5 +1,6 @@
 package org.opendatamesh.platform.pp.registry.dataproductversion.services.usecases.descriptorvalidator;
 
+import org.opendatamesh.dpds.model.blueprint.Blueprint;
 import org.opendatamesh.dpds.model.components.Components;
 import org.opendatamesh.dpds.model.core.ExternalDocs;
 import org.opendatamesh.dpds.model.info.Info;
@@ -44,6 +45,10 @@ class DpdsValidationVisitor implements DataProductVersionVisitor {
             context.addError("info.owner", "Owner section is required");
         } else {
             info.getOwner().accept(infoVisitor);
+        }
+
+        if (info.getTeam() != null) {
+            info.getTeam().accept(infoVisitor);
         }
 
         if (info.getContactPoints() != null) {
@@ -160,5 +165,10 @@ class DpdsValidationVisitor implements DataProductVersionVisitor {
     @Override
     public void visit(ExternalDocs externalDocs) {
         // Optional, no required fields
+    }
+
+    @Override
+    public void visit(Blueprint blueprint) {
+        // Blueprint lineage is optional, no required fields
     }
 }
