@@ -56,9 +56,10 @@ class DpdsInfoValidationVisitor implements InfoVisitor {
 
         LocalDate dateIn = DpdsValidationHelpers.validateIsoDateIfPresent(teamMember.getDateIn(), fieldPath + ".dateIn", context);
         LocalDate dateOut = DpdsValidationHelpers.validateIsoDateIfPresent(teamMember.getDateOut(), fieldPath + ".dateOut", context);
-        if (dateIn != null && dateOut != null && dateIn.isAfter(dateOut)) {
-            context.addError(fieldPath + ".dateIn",
-                    String.format("dateIn '%s' must not be after dateOut '%s'", teamMember.getDateIn(), teamMember.getDateOut()));
+        // dateOut is the first day out of the team: on or before dateIn the member was never part of it
+        if (dateIn != null && dateOut != null && !dateOut.isAfter(dateIn)) {
+            context.addError(fieldPath + ".dateOut",
+                    String.format("dateOut '%s' must be after dateIn '%s'", teamMember.getDateOut(), teamMember.getDateIn()));
         }
     }
 

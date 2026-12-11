@@ -287,14 +287,26 @@ class DpdsDescriptorValidatorTest {
         assertThatThrownBy(() -> validator.validateDescriptor(descriptor))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("DPDS descriptor validation failed:")
-                .hasMessageContaining("info.team.members[2].dateIn: dateIn '2026-07-01' must not be after dateOut '2026-06-30'");
+                .hasMessageContaining("info.team.members[2].dateOut: dateOut '2026-06-30' must be after dateIn '2026-07-01'");
     }
 
     @Test
-    void whenTeamMemberDateInEqualsDateOutThenNoException() throws IOException {
-        // Given
+    void whenTeamMemberDateInEqualsDateOutThenThrowBadRequestException() throws IOException {
+        // Given: dateOut is exclusive, so the member would never be part of the team
         ObjectNode descriptor = loadMutable(TEAM_DESCRIPTOR_RESOURCE);
         teamMember(descriptor, 2).put("dateIn", "2026-06-30").put("dateOut", "2026-06-30");
+
+        // When & Then
+        assertThatThrownBy(() -> validator.validateDescriptor(descriptor))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("info.team.members[2].dateOut: dateOut '2026-06-30' must be after dateIn '2026-06-30'");
+    }
+
+    @Test
+    void whenTeamMemberDateOutDayAfterDateInThenNoException() throws IOException {
+        // Given
+        ObjectNode descriptor = loadMutable(TEAM_DESCRIPTOR_RESOURCE);
+        teamMember(descriptor, 2).put("dateIn", "2026-06-30").put("dateOut", "2026-07-01");
 
         // When & Then
         assertThatCode(() -> validator.validateDescriptor(descriptor)).doesNotThrowAnyException();
