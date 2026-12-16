@@ -259,7 +259,7 @@
           "definition" : {
             "projectId" : "7197",
             "branch" : "pluto",
-            "x-gitlabUrl" : "https://gitlab-dgt.eni.com/bda/platform/dpf-discside/configuration-management/infra"
+            "x-gitlabUrl" : "https://gitlab.example.com/platform/infra"
           },
           "description" : ""
         },
